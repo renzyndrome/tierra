@@ -193,7 +193,7 @@ export function MembersTabContent({ members: activeMembers, archivedMembers = []
     } catch (error) {
       console.error('Error archiving member:', error)
       // Refusals (disciples assigned, leads a circle) come back as the message.
-      alert(error instanceof Error && error.message ? error.message : 'Failed to archive member')
+      alert(error instanceof Error && error.message ? error.message : 'Archive failed. Retry.')
     }
   }
 
@@ -203,7 +203,7 @@ export function MembersTabContent({ members: activeMembers, archivedMembers = []
       onDataChanged()
     } catch (error) {
       console.error('Error restoring member:', error)
-      alert('Failed to restore member')
+      alert('Restore failed. Retry.')
     }
   }
 
@@ -218,7 +218,7 @@ export function MembersTabContent({ members: activeMembers, archivedMembers = []
     } catch (error) {
       console.error('Error deleting member:', error)
       // Refusals (disciples assigned, leads a circle, Agapay history) come back as the message.
-      alert(error instanceof Error && error.message ? error.message : 'Failed to delete member')
+      alert(error instanceof Error && error.message ? error.message : 'Delete failed. Retry.')
     } finally {
       setIsDeleting(false)
     }
@@ -249,6 +249,7 @@ export function MembersTabContent({ members: activeMembers, archivedMembers = []
                   onClick={() => setViewMode('card')}
                   className={`px-3 py-1.5 text-sm ${viewMode === 'card' ? 'bg-gray-900 text-white' : 'bg-white text-gray-600 hover:bg-gray-50'}`}
                   title="Card view"
+                  aria-label="Card view"
                 >
                   <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z" />
@@ -258,6 +259,7 @@ export function MembersTabContent({ members: activeMembers, archivedMembers = []
                   onClick={() => setViewMode('table')}
                   className={`px-3 py-1.5 text-sm ${viewMode === 'table' ? 'bg-gray-900 text-white' : 'bg-white text-gray-600 hover:bg-gray-50'}`}
                   title="Table view"
+                  aria-label="Table view"
                 >
                   <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 10h16M4 14h16M4 18h16" />
@@ -522,7 +524,7 @@ export function MembersTabContent({ members: activeMembers, archivedMembers = []
             </div>
           ) : filteredMembers.length === 0 ? (
             <div className="text-center py-12 text-gray-500">
-              <p>{(hasFilters || searchQuery) ? 'No members match your filters' : 'No members found'}</p>
+              <p>{(hasFilters || searchQuery) ? 'No members match the filters' : 'No members found'}</p>
               {(hasFilters || searchQuery) && (
                 <button
                   type="button"
@@ -664,8 +666,7 @@ export function MembersTabContent({ members: activeMembers, archivedMembers = []
           <DialogHeader>
             <DialogTitle className="text-red-600">Delete Member Permanently</DialogTitle>
             <DialogDescription>
-              Are you sure you want to permanently delete <strong>{selectedMember?.name}</strong>? This action cannot be
-              undone and will remove all associated data.
+              Permanent deletion: <strong>{selectedMember?.name}</strong>. All associated data removed, no undo.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
@@ -690,7 +691,7 @@ function FilterTag({ label, value, color, onRemove }: { label: string; value: st
   return (
     <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium ${color}`}>
       {label}: {value}
-      <button onClick={onRemove} className="hover:opacity-70 ml-0.5">
+      <button onClick={onRemove} className="hover:opacity-70 ml-0.5" aria-label="Remove filter">
         <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
         </svg>
@@ -717,7 +718,7 @@ function MemberActionMenu({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="sm">
+        <Button variant="ghost" size="sm" aria-label="Member actions">
           <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path
               strokeLinecap="round"

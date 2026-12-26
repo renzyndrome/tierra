@@ -241,7 +241,7 @@ function NameMatching() {
       try {
         setGroups(await getNameGroups({ data: { accessToken } }))
       } catch (err) {
-        if (!keepError) setError(err instanceof Error ? err.message : 'Failed to load unmatched names')
+        if (!keepError) setError(err instanceof Error ? err.message : 'Unmatched names failed to load. Retry.')
       } finally {
         setLoading(false)
       }
@@ -281,7 +281,7 @@ function NameMatching() {
       removeGroup(group.key)
       setNotice(`"${group.displayName}" linked to ${memberName}: ${describe(res.linked, res.duplicates, res.skipped)}.`)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to link check-ins')
+      setError(err instanceof Error ? err.message : 'Check-ins not linked. Retry.')
       // Some check-ins may be linked already: show the current list.
       load(true)
     } finally {
@@ -311,7 +311,7 @@ function NameMatching() {
       removeGroup(group.key)
       setNotice(`Member "${name}" added: ${describe(res.linked + 1, res.duplicates, res.skipped)}.`)
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Failed to add member'
+      const message = err instanceof Error ? err.message : 'Member not added. Retry.'
       setError(
         memberAdded
           ? `Member "${name}" added and 1 check-in linked. Other check-ins not linked: ${message} Link the rest to "${name}" below.`

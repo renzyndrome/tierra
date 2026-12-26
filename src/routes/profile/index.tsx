@@ -250,7 +250,7 @@ function ProfilePage() {
           ) : (
             <div>
               <h1 className="text-2xl sm:text-3xl font-bold">My Profile</h1>
-              <p className="text-white/80 mt-1 text-sm sm:text-base">Complete your profile to connect with the church family</p>
+              <p className="text-white/80 mt-1 text-sm sm:text-base">Profile and church connections</p>
             </div>
           )}
         </div>
@@ -265,7 +265,7 @@ function ProfilePage() {
               {/* About */}
               {member.bio && (
                 <div className="bg-white rounded-lg shadow-md p-6">
-                  <h2 className="text-lg font-bold text-gray-900 mb-3">About Me</h2>
+                  <h2 className="text-lg font-bold text-gray-900 mb-3">About</h2>
                   <p className="text-gray-700">{member.bio}</p>
                 </div>
               )}
@@ -291,7 +291,7 @@ function ProfilePage() {
                 <h2 className="text-lg font-bold text-gray-900 mb-4">My Quest Circles</h2>
                 {cellGroups.length === 0 ? (
                   <div className="text-center py-6">
-                    <p className="text-gray-500 mb-3">You're not part of any Quest Circle yet.</p>
+                    <p className="text-gray-500 mb-3">No Quest Circle yet.</p>
                     {showDirectory && (
                       <Link
                         to="/directory/cell-groups"
@@ -341,7 +341,7 @@ function ProfilePage() {
                 <h2 className="text-lg font-bold text-gray-900 mb-4">My Ministries</h2>
                 {ministries.length === 0 ? (
                   <div className="text-center py-6">
-                    <p className="text-gray-500 mb-3">You're not serving in any ministry yet.</p>
+                    <p className="text-gray-500 mb-3">No ministry yet.</p>
                     {showDirectory && (
                       <Link
                         to="/directory/ministries"
@@ -486,7 +486,7 @@ function ProfilePage() {
                 ? 'Sign-up under review'
                 : claimStatus?.status === 'rejected'
                   ? 'Sign-up not approved'
-                  : 'Complete Your Profile'}
+                  : 'Complete Profile'}
             </h2>
             <p className="text-gray-500 mb-6">
               {claimStatus?.status === 'pending' ? (
@@ -499,8 +499,7 @@ function ProfilePage() {
                 <>Contact the circle leader.</>
               ) : (
                 <>
-                  Your account is set up, but you haven't linked a member profile yet. Contact an
-                  admin to link your account to your member record.
+                  Account not linked to a member profile. Contact an admin to link it.
                 </>
               )}
             </p>

@@ -104,7 +104,7 @@ function ExpenseReportPage() {
       setRequests(rows)
     } catch (err) {
       console.error('Failed to load expense report requests:', err)
-      setError('We could not load your requests. Please try again.')
+      setError('Requests failed to load. Retry.')
     } finally {
       setLoading(false)
     }
@@ -130,7 +130,7 @@ function ExpenseReportPage() {
       setNote('')
       await loadRequests()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to submit request')
+      setError(err instanceof Error ? err.message : 'Request not sent. Retry.')
     } finally {
       setSubmitting(false)
     }
@@ -149,7 +149,7 @@ function ExpenseReportPage() {
       const summary = await getMyExpenseReport({ data: { accessToken, requestId: req.id } })
       setActiveReport(summary)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to open the report')
+      setError(err instanceof Error ? err.message : 'Report not opened. Retry.')
     } finally {
       setReportLoadingId(null)
     }
@@ -164,11 +164,11 @@ function ExpenseReportPage() {
         `church-expense-report-${summary.period_start}_to_${summary.period_end}`,
         headers,
         rows,
-        `Church Expense Report — ${formatDate(summary.period_start)} to ${formatDate(summary.period_end)}`,
+        `Church Expense Report, ${formatDate(summary.period_start)} to ${formatDate(summary.period_end)}`,
       )
     } catch (err) {
       console.error('PDF export failed:', err)
-      setError('Could not generate the PDF. Please try again.')
+      setError('PDF export failed. Retry.')
     }
   }
 
@@ -190,7 +190,7 @@ function ExpenseReportPage() {
           </div>
           <h1 className="text-2xl sm:text-3xl font-bold">Church Expense Report</h1>
           <p className="text-white/80 mt-1 text-sm sm:text-base">
-            Request a report of how the church used its funds. Finance will review and release it.
+            Report on church fund use, reviewed and released by Finance.
           </p>
         </div>
       </header>
@@ -203,8 +203,7 @@ function ExpenseReportPage() {
         {/* Not-linked notice: only linked members may request a report */}
         {isLinked === false && (
           <div className="bg-amber-50 border border-amber-100 text-amber-800 rounded-lg p-4 text-sm">
-            Your account isn't linked to a member record yet, so you can't request a report.
-            Please contact an admin to link your account.
+            Account not linked to a member record. Contact an admin to link it.
           </div>
         )}
 
@@ -244,7 +243,7 @@ function ExpenseReportPage() {
                 type="text"
                 value={note}
                 maxLength={500}
-                placeholder="e.g. For my records"
+                placeholder="e.g. Personal records"
                 onChange={(e) => setNote(e.target.value)}
                 className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#8B1538]/30"
               />
@@ -266,7 +265,7 @@ function ExpenseReportPage() {
           {loading ? (
             <p className="text-sm text-gray-400">Loading…</p>
           ) : requests.length === 0 ? (
-            <p className="text-sm text-gray-400">You haven't requested any expense reports yet.</p>
+            <p className="text-sm text-gray-400">No expense report requests yet.</p>
           ) : (
             <div className="space-y-2">
               {requests.map((r) => (
@@ -359,7 +358,7 @@ function ExpenseReportPage() {
                         </div>
                       )}
                       <p className="text-[11px] text-gray-400 mt-3">
-                        Aggregate figures only. For questions, contact the finance office.
+                        Aggregate figures only. Questions: finance office.
                       </p>
                     </div>
                   )}

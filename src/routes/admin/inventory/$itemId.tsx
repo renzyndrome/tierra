@@ -42,7 +42,7 @@ export const Route = createFileRoute('/admin/inventory/$itemId')({
 })
 
 function fmtDate(dateStr: string | null | undefined): string {
-  if (!dateStr) return '—'
+  if (!dateStr) return '-'
   try {
     // Date-only values are rendered without timezone shift.
     const iso = dateStr.length === 10 ? dateStr + 'T00:00:00' : dateStr
@@ -102,7 +102,7 @@ function InventoryItemDetail() {
       setLogs(ls)
       setBorrows(bs)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load item')
+      setError(err instanceof Error ? err.message : 'Item failed to load. Retry.')
     } finally {
       setLoading(false)
     }
@@ -133,7 +133,7 @@ function InventoryItemDetail() {
       const ls = await getMaintenanceLogs({ data: { accessToken, itemId } })
       setLogs(ls)
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Failed to save maintenance log')
+      alert(err instanceof Error ? err.message : 'Maintenance log not saved. Retry.')
     } finally {
       setSavingLog(false)
     }
@@ -141,12 +141,12 @@ function InventoryItemDetail() {
 
   const handleDeleteLog = async (id: string) => {
     if (!accessToken) return
-    if (!confirm('Delete this maintenance log?')) return
+    if (!confirm('Delete maintenance log. Permanent.')) return
     try {
       await deleteMaintenanceLog({ data: { accessToken, id } })
       setLogs((prev) => prev.filter((l) => l.id !== id))
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Failed to delete log')
+      alert(err instanceof Error ? err.message : 'Log not deleted. Retry.')
     }
   }
 
@@ -158,7 +158,7 @@ function InventoryItemDetail() {
     return (
       <div className="max-w-5xl mx-auto p-6">
         <p className="text-red-600 mb-4">{error || 'Item not found'}</p>
-        <Link to="/admin" className="text-[#8B1538] hover:underline">← Back to Inventory</Link>
+        <Link to="/admin" search={{ tab: 'inventory' }} className="text-[#8B1538] hover:underline">← Back to Inventory</Link>
       </div>
     )
   }
@@ -166,7 +166,7 @@ function InventoryItemDetail() {
   return (
     <div className="max-w-5xl mx-auto p-4 sm:p-6 space-y-6">
       <div className="flex items-center justify-between gap-3">
-        <Link to="/admin" className="text-sm text-[#8B1538] hover:underline">← Back to Inventory</Link>
+        <Link to="/admin" search={{ tab: 'inventory' }} className="text-sm text-[#8B1538] hover:underline">← Back to Inventory</Link>
         <Link
           to="/admin/inventory/requests"
           className="text-sm font-medium text-[#8B1538] hover:underline"
@@ -280,7 +280,7 @@ function InventoryItemDetail() {
         </CardHeader>
         <CardContent>
           {borrows.length === 0 ? (
-            <p className="text-sm text-gray-400 italic">This item has not been borrowed or deployed.</p>
+            <p className="text-sm text-gray-400 italic">No borrow or deployment history.</p>
           ) : (
             <div className="space-y-3">
               {borrows.map((b) => (
@@ -304,7 +304,7 @@ function InventoryItemDetail() {
                     {b.expected_return_date && <span>Due: {fmtDate(b.expected_return_date)}</span>}
                     {(b.condition_before || b.condition_after) && (
                       <span>
-                        Condition: {b.condition_before ?? '—'} → {b.condition_after ?? '—'}
+                        Condition: {b.condition_before ?? '-'} → {b.condition_after ?? '-'}
                       </span>
                     )}
                   </div>
@@ -324,16 +324,16 @@ function InventoryItemDetail() {
           <div className="space-y-4 py-2">
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <Label className="mb-1.5">Date</Label>
-                <Input
+                <Label htmlFor="log-date" className="mb-1.5">Date</Label>
+                <Input id="log-date"
                   type="date"
                   value={logForm.maintenance_date}
                   onChange={(e) => setLogForm({ ...logForm, maintenance_date: e.target.value })}
                 />
               </div>
               <div>
-                <Label className="mb-1.5">Type</Label>
-                <select
+                <Label htmlFor="log-type" className="mb-1.5">Type</Label>
+                <select id="log-type"
                   className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
                   value={logForm.maintenance_type}
                   onChange={(e) => setLogForm({ ...logForm, maintenance_type: e.target.value as MaintenanceType })}
@@ -345,8 +345,8 @@ function InventoryItemDetail() {
               </div>
             </div>
             <div>
-              <Label className="mb-1.5">Description</Label>
-              <textarea
+              <Label htmlFor="log-description" className="mb-1.5">Description</Label>
+              <textarea id="log-description"
                 className="flex min-h-[70px] w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
                 placeholder="e.g. Aircon deep cleaning"
                 value={logForm.description}
@@ -355,16 +355,16 @@ function InventoryItemDetail() {
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <Label className="mb-1.5">Performed by</Label>
-                <Input
+                <Label htmlFor="log-performed-by" className="mb-1.5">Performed by</Label>
+                <Input id="log-performed-by"
                   placeholder="Person or vendor"
                   value={logForm.performed_by}
                   onChange={(e) => setLogForm({ ...logForm, performed_by: e.target.value })}
                 />
               </div>
               <div>
-                <Label className="mb-1.5">Cost (₱)</Label>
-                <Input
+                <Label htmlFor="log-cost" className="mb-1.5">Cost (₱)</Label>
+                <Input id="log-cost"
                   type="number"
                   min="0"
                   value={logForm.cost}
@@ -373,8 +373,8 @@ function InventoryItemDetail() {
               </div>
             </div>
             <div>
-              <Label className="mb-1.5">Next maintenance due (optional)</Label>
-              <Input
+              <Label htmlFor="log-next-due" className="mb-1.5">Next maintenance due (optional)</Label>
+              <Input id="log-next-due"
                 type="date"
                 value={logForm.next_due_date}
                 onChange={(e) => setLogForm({ ...logForm, next_due_date: e.target.value })}

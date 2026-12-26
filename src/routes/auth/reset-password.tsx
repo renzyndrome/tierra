@@ -43,7 +43,7 @@ function ResetPasswordPage() {
     }
     const token = session?.access_token
     if (!token) {
-      setError('Your session has expired. Please open the invite link again.')
+      setError('Session expired. Open the invite link again.')
       return
     }
     // Captured before the change: setting the password revokes this session.
@@ -62,7 +62,7 @@ function ResetPasswordPage() {
         const { error: signInErr } = await supabase.auth.signInWithPassword({ email, password })
         if (signInErr) {
           // Password was saved; only the re-login failed. Send them to sign in.
-          setError('Password saved. Please sign in with your new password.')
+          setError('Password saved. Sign in with the new password.')
           setSubmitting(false)
           setTimeout(() => navigate({ to: '/auth/login' }), 1500)
           return
@@ -85,7 +85,7 @@ function ResetPasswordPage() {
             : '/admin'
       setTimeout(() => navigate({ to: next }), 1200)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to set password')
+      setError(err instanceof Error ? err.message : 'Password not saved. Retry.')
     } finally {
       setSubmitting(false)
     }
@@ -94,12 +94,12 @@ function ResetPasswordPage() {
   return (
     <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-[#1A0A0E] via-[#2D1218] to-[#1A0A0E] p-4">
       <div className="w-full max-w-md bg-white rounded-2xl shadow-2xl p-8">
-        <h1 className="text-2xl font-bold text-gray-900 mb-1">Set your password</h1>
-        <p className="text-gray-600 text-sm mb-6">Choose a password to finish setting up your account.</p>
+        <h1 className="text-2xl font-bold text-gray-900 mb-1">Set password</h1>
+        <p className="text-gray-600 text-sm mb-6">Password required to finish account setup.</p>
 
         {done ? (
           <div className="rounded-lg bg-emerald-50 border border-emerald-200 p-4 text-center text-emerald-700">
-            Password saved! Redirecting…
+            Password saved. Redirecting…
           </div>
         ) : (
           <form onSubmit={handleSubmit} className="space-y-4">

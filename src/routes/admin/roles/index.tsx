@@ -48,7 +48,7 @@ function RolesPage() {
       const m = await getRolePermissions({ data: { accessToken } })
       setMatrix(m)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load permissions')
+      setError(err instanceof Error ? err.message : 'Permissions failed to load. Retry.')
     } finally {
       setLoading(false)
     }
@@ -78,7 +78,7 @@ function RolesPage() {
       await toggleRolePermission({ data: { accessToken, role, permission, enabled } })
       await refreshPermissions()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to update permission')
+      setError(err instanceof Error ? err.message : 'Permission not updated. Retry.')
       await load() // revert to server truth
     } finally {
       setSavingKey(null)
@@ -116,7 +116,7 @@ function RolesPage() {
         <div className="flex items-center justify-between">
           <div>
             <div className="flex items-center gap-2 text-sm text-gray-500 mb-1">
-              <Link to="/admin" className="hover:text-[#8B1538]">Dashboard</Link>
+              <Link to="/admin" search={{ tab: 'settings' }} className="hover:text-[#8B1538]">Dashboard</Link>
               <span>/</span>
               <Link to="/admin/users" className="hover:text-[#8B1538]">Users</Link>
               <span>/</span>
@@ -124,7 +124,7 @@ function RolesPage() {
             </div>
             <h1 className="text-2xl font-bold text-gray-900">Roles &amp; Permissions</h1>
             <p className="text-gray-600 text-sm">
-              Toggle what each role can do. Changes save automatically. The Administrator role always has full access.
+              Changes save automatically. Administrator keeps full access.
             </p>
           </div>
         </div>

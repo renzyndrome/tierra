@@ -125,7 +125,7 @@ function NewMemberForm() {
           // The member stays created. Show the refusal instead of leaving
           // silently; the form is replaced so Save cannot create a duplicate.
           console.error('Error adding new member to Quest Circle:', addErr)
-          circleReason = addErr instanceof Error ? addErr.message : 'Failed to add member to Quest Circle'
+          circleReason = addErr instanceof Error ? addErr.message : 'Member not added to Quest Circle. Edit member to retry.'
         }
       }
 
@@ -137,7 +137,7 @@ function NewMemberForm() {
       navigate({ to: '/admin', search: { tab: 'members' } })
     } catch (err) {
       console.error('Error creating member:', err)
-      setError(err instanceof Error ? err.message : 'Failed to create member')
+      setError(err instanceof Error ? err.message : 'Member not created. Retry.')
     } finally {
       setIsSubmitting(false)
     }
@@ -170,6 +170,7 @@ function NewMemberForm() {
             <Link
               to="/admin"
               search={{ tab: 'members' }}
+              aria-label="Back to Members"
               className="text-white/80 hover:text-white transition-colors"
             >
               <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -188,7 +189,7 @@ function NewMemberForm() {
         <Card>
           <CardHeader>
             <CardTitle>Member Information</CardTitle>
-            <CardDescription>Fill in the details for the new member</CardDescription>
+            <CardDescription>New member details</CardDescription>
           </CardHeader>
           <CardContent>
             {createdNotice ? (

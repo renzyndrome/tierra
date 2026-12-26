@@ -233,7 +233,7 @@ export function MemberForm({
     }
 
     if (formData.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email)) {
-      newErrors.email = 'Invalid email address'
+      newErrors.email = 'Email address invalid.'
     }
 
     if (formData.age && (formData.age < 1 || formData.age > 120)) {
@@ -338,6 +338,7 @@ export function MemberForm({
             </svg>
             <input
               type="file"
+              aria-label="Upload photo"
               accept="image/*"
               onChange={handlePhotoChange}
               className="hidden"
@@ -391,8 +392,9 @@ export function MemberForm({
 
         {/* Email */}
         <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">Email</label>
+          <label htmlFor="member-email" className="block text-sm font-medium text-gray-700 mb-1">Email</label>
           <input
+            id="member-email"
             type="email"
             name="email"
             value={formData.email || ''}
@@ -407,10 +409,12 @@ export function MemberForm({
 
         {/* Phone */}
         <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">Phone</label>
+          <label htmlFor="member-phone" className="block text-sm font-medium text-gray-700 mb-1">Phone</label>
           <input
+            id="member-phone"
             type="tel"
             name="phone"
+            inputMode="tel"
             value={formData.phone || ''}
             onChange={handleChange}
             className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#8B1538] focus:border-transparent outline-none"
@@ -420,8 +424,9 @@ export function MemberForm({
 
         {/* Facebook URL */}
         <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">Facebook URL</label>
+          <label htmlFor="member-facebook_url" className="block text-sm font-medium text-gray-700 mb-1">Facebook URL</label>
           <input
+            id="member-facebook_url"
             type="url"
             name="facebook_url"
             value={formData.facebook_url || ''}
@@ -433,10 +438,12 @@ export function MemberForm({
 
         {/* Age */}
         <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">Age</label>
+          <label htmlFor="member-age" className="block text-sm font-medium text-gray-700 mb-1">Age</label>
           <input
+            id="member-age"
             type="number"
             name="age"
+            inputMode="numeric"
             value={formData.age || ''}
             onChange={handleChange}
             min="1"
@@ -451,8 +458,9 @@ export function MemberForm({
 
         {/* Birthday */}
         <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">Birthday</label>
+          <label htmlFor="member-birthday" className="block text-sm font-medium text-gray-700 mb-1">Birthday</label>
           <input
+            id="member-birthday"
             type="date"
             name="birthday"
             value={formData.birthday || ''}
@@ -463,8 +471,9 @@ export function MemberForm({
 
         {/* Gender */}
         <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">Gender</label>
+          <label htmlFor="member-gender" className="block text-sm font-medium text-gray-700 mb-1">Gender</label>
           <select
+            id="member-gender"
             name="gender"
             value={formData.gender || ''}
             onChange={handleChange}
@@ -478,10 +487,11 @@ export function MemberForm({
 
         {/* City */}
         <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">
+          <label htmlFor="member-city" className="block text-sm font-medium text-gray-700 mb-1">
             City
           </label>
           <input
+            id="member-city"
             type="text"
             name="city"
             value={formData.city}
@@ -496,8 +506,9 @@ export function MemberForm({
 
         {/* Address */}
         <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">Address</label>
+          <label htmlFor="member-address" className="block text-sm font-medium text-gray-700 mb-1">Address</label>
           <input
+            id="member-address"
             type="text"
             name="address"
             value={formData.address || ''}
@@ -514,8 +525,9 @@ export function MemberForm({
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {/* Satellite */}
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Satellite</label>
+            <label htmlFor="member-satellite_id" className="block text-sm font-medium text-gray-700 mb-1">Satellite</label>
             <select
+              id="member-satellite_id"
               name="satellite_id"
               value={formData.satellite_id || ''}
               onChange={handleChange}
@@ -569,10 +581,11 @@ export function MemberForm({
 
           {/* Discipleship Stage */}
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">
+            <label htmlFor="member-discipleship_stage" className="block text-sm font-medium text-gray-700 mb-1">
               Discipleship Stage
             </label>
             <select
+              id="member-discipleship_stage"
               name="discipleship_stage"
               value={formData.discipleship_stage}
               onChange={handleChange}
@@ -586,8 +599,9 @@ export function MemberForm({
 
           {/* Membership Status */}
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Membership Status</label>
+            <label htmlFor="member-membership_status" className="block text-sm font-medium text-gray-700 mb-1">Membership Status</label>
             <select
+              id="member-membership_status"
               name="membership_status"
               value={formData.membership_status || 'active'}
               onChange={handleChange}
@@ -602,8 +616,9 @@ export function MemberForm({
 
           {/* Joined Date */}
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Joined Date</label>
+            <label htmlFor="member-joined_date" className="block text-sm font-medium text-gray-700 mb-1">Joined Date</label>
             <input
+              id="member-joined_date"
               type="date"
               name="joined_date"
               value={formData.joined_date || ''}
@@ -614,8 +629,9 @@ export function MemberForm({
 
           {/* Member Category */}
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Category</label>
+            <label htmlFor="member-member_category" className="block text-sm font-medium text-gray-700 mb-1">Category</label>
             <select
+              id="member-member_category"
               name="member_category"
               value={formData.member_category || ''}
               onChange={handleChange}
@@ -630,8 +646,9 @@ export function MemberForm({
 
           {/* Leadership Level */}
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Leadership Level</label>
+            <label htmlFor="member-leadership_level" className="block text-sm font-medium text-gray-700 mb-1">Leadership Level</label>
             <select
+              id="member-leadership_level"
               name="leadership_level"
               value={formData.leadership_level || 'Member'}
               onChange={handleChange}
@@ -645,8 +662,9 @@ export function MemberForm({
 
           {/* Discipleship Journey */}
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Discipleship Journey</label>
+            <label htmlFor="member-discipleship_journey" className="block text-sm font-medium text-gray-700 mb-1">Discipleship Journey</label>
             <select
+              id="member-discipleship_journey"
               name="discipleship_journey"
               value={formData.discipleship_journey || ''}
               onChange={handleChange}
@@ -661,8 +679,9 @@ export function MemberForm({
 
           {/* Follow Through */}
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Follow Through</label>
+            <label htmlFor="member-follow_through" className="block text-sm font-medium text-gray-700 mb-1">Follow Through</label>
             <select
+              id="member-follow_through"
               name="follow_through"
               value={formData.follow_through || ''}
               onChange={handleChange}
@@ -677,8 +696,9 @@ export function MemberForm({
 
           {/* Community */}
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Community</label>
+            <label htmlFor="member-community" className="block text-sm font-medium text-gray-700 mb-1">Community</label>
             <input
+              id="member-community"
               type="text"
               name="community"
               value={formData.community || ''}
@@ -696,8 +716,9 @@ export function MemberForm({
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {/* Civil Status */}
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Civil Status</label>
+            <label htmlFor="member-civil_status" className="block text-sm font-medium text-gray-700 mb-1">Civil Status</label>
             <select
+              id="member-civil_status"
               name="civil_status"
               value={formData.civil_status || ''}
               onChange={handleChange}
@@ -712,10 +733,12 @@ export function MemberForm({
 
           {/* Num Children */}
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Number of Children</label>
+            <label htmlFor="member-num_children" className="block text-sm font-medium text-gray-700 mb-1">Number of Children</label>
             <input
+              id="member-num_children"
               type="number"
               name="num_children"
+              inputMode="numeric"
               value={formData.num_children ?? ''}
               onChange={handleChange}
               min="0"
@@ -728,8 +751,9 @@ export function MemberForm({
           {formData.civil_status === 'married' && (
             <>
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Spouse Name</label>
+                <label htmlFor="member-spouse_name" className="block text-sm font-medium text-gray-700 mb-1">Spouse Name</label>
                 <input
+                  id="member-spouse_name"
                   type="text"
                   name="spouse_name"
                   value={formData.spouse_name || ''}
@@ -739,8 +763,9 @@ export function MemberForm({
                 />
               </div>
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Wedding Anniversary</label>
+                <label htmlFor="member-wedding_anniversary" className="block text-sm font-medium text-gray-700 mb-1">Wedding Anniversary</label>
                 <input
+                  id="member-wedding_anniversary"
                   type="text"
                   name="wedding_anniversary"
                   value={formData.wedding_anniversary || ''}
@@ -754,8 +779,9 @@ export function MemberForm({
 
           {/* Special Designations */}
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Spiritual Name</label>
+            <label htmlFor="member-spiritual_name" className="block text-sm font-medium text-gray-700 mb-1">Spiritual Name</label>
             <input
+              id="member-spiritual_name"
               type="text"
               name="spiritual_name"
               value={formData.spiritual_name || ''}
@@ -796,8 +822,9 @@ export function MemberForm({
         <div className="space-y-4">
           {/* Bio */}
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Bio</label>
+            <label htmlFor="member-bio" className="block text-sm font-medium text-gray-700 mb-1">Bio</label>
             <textarea
+              id="member-bio"
               name="bio"
               value={formData.bio || ''}
               onChange={handleChange}
@@ -810,8 +837,9 @@ export function MemberForm({
 
           {/* Spiritual Description */}
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Spiritual Journey</label>
+            <label htmlFor="member-spiritual_description" className="block text-sm font-medium text-gray-700 mb-1">Spiritual Journey</label>
             <textarea
+              id="member-spiritual_description"
               name="spiritual_description"
               value={formData.spiritual_description || ''}
               onChange={handleChange}
@@ -824,8 +852,9 @@ export function MemberForm({
 
           {/* Prayer Needs */}
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Prayer Needs</label>
+            <label htmlFor="member-prayer_needs" className="block text-sm font-medium text-gray-700 mb-1">Prayer Needs</label>
             <textarea
+              id="member-prayer_needs"
               name="prayer_needs"
               value={formData.prayer_needs || ''}
               onChange={handleChange}
@@ -843,8 +872,9 @@ export function MemberForm({
         <h3 className="text-lg font-semibold text-gray-900 mb-4">Emergency Contact</h3>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Contact Name</label>
+            <label htmlFor="member-emergency_contact_name" className="block text-sm font-medium text-gray-700 mb-1">Contact Name</label>
             <input
+              id="member-emergency_contact_name"
               type="text"
               name="emergency_contact_name"
               value={formData.emergency_contact_name || ''}
@@ -854,10 +884,12 @@ export function MemberForm({
             />
           </div>
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Contact Phone</label>
+            <label htmlFor="member-emergency_contact_phone" className="block text-sm font-medium text-gray-700 mb-1">Contact Phone</label>
             <input
+              id="member-emergency_contact_phone"
               type="tel"
               name="emergency_contact_phone"
+              inputMode="tel"
               value={formData.emergency_contact_phone || ''}
               onChange={handleChange}
               className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#8B1538] focus:border-transparent outline-none"
@@ -922,7 +954,7 @@ function CellGroupSearch({
 
   return (
     <div className="relative">
-      <label className="block text-sm font-medium text-gray-700 mb-1">Quest Circle</label>
+      <label htmlFor="member-quest-circle" className="block text-sm font-medium text-gray-700 mb-1">Quest Circle</label>
       {selectedGroup ? (
         <div className="flex items-center justify-between px-3 py-2 border border-gray-300 rounded-lg bg-gray-50">
           <span className="text-sm text-gray-900 truncate">{selectedGroup.name}</span>
@@ -931,6 +963,7 @@ function CellGroupSearch({
             onClick={() => handleSelect(null)}
             className="ml-2 text-gray-400 hover:text-red-500 flex-shrink-0"
             title="Remove Quest Circle"
+            aria-label="Remove Quest Circle"
           >
             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
@@ -939,6 +972,7 @@ function CellGroupSearch({
         </div>
       ) : (
         <input
+          id="member-quest-circle"
           type="text"
           value={query}
           onChange={(e) => { setQuery(e.target.value); setIsOpen(true) }}
@@ -1017,7 +1051,7 @@ function DisciplerSearch({
 
   return (
     <div className="relative">
-      <label className="block text-sm font-medium text-gray-700 mb-1">Discipler</label>
+      <label htmlFor="member-discipler" className="block text-sm font-medium text-gray-700 mb-1">Discipler</label>
       {unlisted ? (
         <div className="flex items-center justify-between px-3 py-2 border border-gray-300 rounded-lg bg-gray-50">
           <span className="text-sm text-gray-900 truncate">
@@ -1040,6 +1074,7 @@ function DisciplerSearch({
             onClick={() => handleSelect(null)}
             className="ml-2 text-gray-400 hover:text-red-500 flex-shrink-0"
             title="Remove discipler"
+            aria-label="Remove discipler"
           >
             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
@@ -1048,6 +1083,7 @@ function DisciplerSearch({
         </div>
       ) : (
         <input
+          id="member-discipler"
           type="text"
           value={query}
           onChange={(e) => { setQuery(e.target.value); setIsOpen(true) }}

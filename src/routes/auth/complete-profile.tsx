@@ -66,15 +66,15 @@ function CompleteProfilePage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!name.trim()) {
-      setError('Please enter your full name.')
+      setError('Full name required.')
       return
     }
     if (!satelliteId) {
-      setError('Please select your satellite.')
+      setError('Satellite required.')
       return
     }
     if (!ministryId) {
-      setError('Please select your ministry.')
+      setError('Ministry required.')
       return
     }
     setSubmitting(true)
@@ -86,7 +86,7 @@ function CompleteProfilePage() {
       const { data: fresh } = await supabase.auth.getSession()
       const token = fresh.session?.access_token ?? session?.access_token
       if (!token) {
-        setError('Your session has expired. Please sign in again.')
+        setError('Session expired. Sign in again.')
         setSubmitting(false)
         return
       }
@@ -101,7 +101,7 @@ function CompleteProfilePage() {
       await refreshProfile()
       navigate({ to: '/admin' })
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to save your profile')
+      setError(err instanceof Error ? err.message : 'Profile not saved. Retry.')
     } finally {
       setSubmitting(false)
     }
@@ -113,21 +113,21 @@ function CompleteProfilePage() {
   return (
     <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-[#1A0A0E] via-[#2D1218] to-[#1A0A0E] p-4">
       <div className="w-full max-w-md bg-white rounded-2xl shadow-2xl p-8">
-        <h1 className="text-2xl font-bold text-gray-900 mb-1">Complete your profile</h1>
+        <h1 className="text-2xl font-bold text-gray-900 mb-1">Complete profile</h1>
         <p className="text-gray-600 text-sm mb-6">
-          Tell us a bit about yourself to finish setting up your account
+          Details required to finish account setup
           {user?.email ? ` (${user.email})` : ''}.
         </p>
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Full name *</label>
-            <input value={name} onChange={(e) => setName(e.target.value)} required className={fieldClass} autoFocus />
+            <label htmlFor="complete-name" className="block text-sm font-medium text-gray-700 mb-1">Full name *</label>
+            <input id="complete-name" value={name} onChange={(e) => setName(e.target.value)} required className={fieldClass} autoFocus />
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Satellite *</label>
-            <select value={satelliteId} onChange={(e) => setSatelliteId(e.target.value)} required className={`${fieldClass} h-10`}>
+            <label htmlFor="complete-satellite" className="block text-sm font-medium text-gray-700 mb-1">Satellite *</label>
+            <select id="complete-satellite" value={satelliteId} onChange={(e) => setSatelliteId(e.target.value)} required className={`${fieldClass} h-10`}>
               <option value="">Select a satellite…</option>
               {satellites.map((s) => (
                 <option key={s.id} value={s.id}>{s.name}</option>
@@ -136,8 +136,8 @@ function CompleteProfilePage() {
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Ministry *</label>
-            <select value={ministryId} onChange={(e) => setMinistryId(e.target.value)} required className={`${fieldClass} h-10`}>
+            <label htmlFor="complete-ministry" className="block text-sm font-medium text-gray-700 mb-1">Ministry *</label>
+            <select id="complete-ministry" value={ministryId} onChange={(e) => setMinistryId(e.target.value)} required className={`${fieldClass} h-10`}>
               <option value="">Select a ministry…</option>
               {ministries.map((m) => (
                 <option key={m.id} value={m.id}>{m.name}</option>

@@ -59,7 +59,7 @@ export function AttendanceQRDisplay({
 
       {!isOpen && (
         <p className="mt-8 px-5 py-2 bg-white/10 text-white rounded-lg text-lg">
-          This session is closed — check-ins are not being accepted.
+          Session closed: check-ins not accepted.
         </p>
       )}
     </div>

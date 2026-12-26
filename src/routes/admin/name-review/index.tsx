@@ -297,7 +297,7 @@ function NameReviewPage() {
             <h1 className="text-xl font-bold text-gray-900">Name Review</h1>
             <p className="text-sm text-gray-500">First, middle, last name and suffix per member</p>
           </div>
-          <Link to="/admin" className="text-sm text-[#8B1538] font-semibold hover:underline">
+          <Link to="/admin" search={{ tab: 'settings' }} className="text-sm text-[#8B1538] font-semibold hover:underline">
             Back to admin
           </Link>
         </div>

@@ -308,7 +308,7 @@ function MemberProfilePage() {
       <div className="min-h-screen flex items-center justify-center">
         <div className="text-center">
           <h1 className="text-2xl font-bold text-gray-900 mb-2">Member Not Found</h1>
-          <p className="text-gray-600 mb-4">{memberError || 'This member could not be loaded.'}</p>
+          <p className="text-gray-600 mb-4">{memberError || 'Member failed to load.'}</p>
           <Link to="/admin/members" className="text-[#8B1538] hover:underline">Back to members</Link>
         </div>
       </div>
@@ -332,7 +332,7 @@ function MemberProfilePage() {
       setSelectedMinistryRole('volunteer')
       reloadMember()
     } catch (error) {
-      setActionError(error instanceof Error ? error.message : 'Failed to add to ministry')
+      setActionError(error instanceof Error ? error.message : 'Ministry not added. Retry.')
     } finally {
       setIsSaving(false)
     }
@@ -352,7 +352,7 @@ function MemberProfilePage() {
       setSelectedCellGroupRole('member')
       reloadMember()
     } catch (error) {
-      setActionError(error instanceof Error ? error.message : 'Failed to add to Quest Circle')
+      setActionError(error instanceof Error ? error.message : 'Quest Circle not added. Retry.')
     } finally {
       setIsSaving(false)
     }
@@ -369,7 +369,7 @@ function MemberProfilePage() {
       await updateMember({ data: { accessToken, id: member.id, updates: { photo_url: url } } })
       reloadMember()
     } catch (error) {
-      alert(error instanceof Error ? error.message : 'Failed to upload photo')
+      alert(error instanceof Error ? error.message : 'Photo upload failed. Retry.')
     } finally {
       setIsUploadingPhoto(false)
     }
@@ -830,8 +830,9 @@ function MemberProfilePage() {
               <p className="text-sm text-red-600 bg-red-50 px-3 py-2 rounded-md">{actionError}</p>
             )}
             <div className="space-y-2">
-              <Label>Ministry</Label>
+              <Label htmlFor="add-ministry">Ministry</Label>
               <select
+                id="add-ministry"
                 className="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#8B1538]/30 focus:border-[#8B1538]"
                 value={selectedMinistryId}
                 onChange={(e) => setSelectedMinistryId(e.target.value)}
@@ -848,8 +849,9 @@ function MemberProfilePage() {
               )}
             </div>
             <div className="space-y-2">
-              <Label>Role</Label>
+              <Label htmlFor="add-ministry-role">Role</Label>
               <select
+                id="add-ministry-role"
                 className="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#8B1538]/30 focus:border-[#8B1538]"
                 value={selectedMinistryRole}
                 onChange={(e) => setSelectedMinistryRole(e.target.value as 'head' | 'coordinator' | 'volunteer')}
@@ -889,8 +891,9 @@ function MemberProfilePage() {
               <p className="text-sm text-red-600 bg-red-50 px-3 py-2 rounded-md">{actionError}</p>
             )}
             <div className="space-y-2">
-              <Label>Quest Circle</Label>
+              <Label htmlFor="add-circle">Quest Circle</Label>
               <select
+                id="add-circle"
                 className="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#8B1538]/30 focus:border-[#8B1538]"
                 value={selectedCellGroupId}
                 onChange={(e) => setSelectedCellGroupId(e.target.value)}
@@ -907,8 +910,9 @@ function MemberProfilePage() {
               )}
             </div>
             <div className="space-y-2">
-              <Label>Role</Label>
+              <Label htmlFor="add-circle-role">Role</Label>
               <select
+                id="add-circle-role"
                 className="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#8B1538]/30 focus:border-[#8B1538]"
                 value={selectedCellGroupRole}
                 onChange={(e) => setSelectedCellGroupRole(e.target.value as 'leader' | 'co_leader' | 'member')}

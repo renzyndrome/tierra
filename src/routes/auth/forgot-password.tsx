@@ -42,9 +42,9 @@ function ForgotPasswordPage() {
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
             </svg>
           </div>
-          <h2 className="text-2xl font-bold text-gray-900 mb-2">Check your email</h2>
+          <h2 className="text-2xl font-bold text-gray-900 mb-2">Check email</h2>
           <p className="text-gray-600 mb-6">
-            We've sent a password reset link to <strong>{email}</strong>. Click the link in the email to reset your password.
+            Password reset link sent to <strong>{email}</strong>. Next step: open the link.
           </p>
           <button
             onClick={() => navigate({ to: '/auth/login' })}
@@ -70,7 +70,7 @@ function ForgotPasswordPage() {
         <div className="bg-white rounded-2xl shadow-2xl p-8">
           <h2 className="text-2xl font-bold text-gray-900 mb-2 text-center">Reset Password</h2>
           <p className="text-gray-600 text-center mb-6">
-            Enter your email address and we'll send you a link to reset your password.
+            Reset link sent by email.
           </p>
 
           {/* Error Message */}

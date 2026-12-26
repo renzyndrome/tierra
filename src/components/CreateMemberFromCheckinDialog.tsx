@@ -86,7 +86,7 @@ export function CreateMemberFromCheckinDialog({
         onDone(`${name.trim()} created and linked ✓`)
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to create member')
+      setError(err instanceof Error ? err.message : 'Member not created. Retry.')
     } finally {
       setBusy(false)
     }

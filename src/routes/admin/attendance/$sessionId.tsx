@@ -130,7 +130,7 @@ function SessionDetail() {
       setCheckins(c)
       setPending(p)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load session')
+      setError(err instanceof Error ? err.message : 'Session failed to load. Retry.')
     } finally {
       setLoading(false)
     }
@@ -166,7 +166,7 @@ function SessionDetail() {
       await setSessionOpen({ data: { accessToken, sessionId, isOpen: !info.is_open } })
       await loadAll()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to update session')
+      setError(err instanceof Error ? err.message : 'Session not updated. Retry.')
     } finally {
       setToggleBusy(false)
     }
@@ -296,11 +296,10 @@ function SessionDetail() {
         <Dialog open={showDelete} onOpenChange={setShowDelete}>
           <DialogContent>
             <DialogHeader>
-              <DialogTitle>Delete this session?</DialogTitle>
+              <DialogTitle>Delete session</DialogTitle>
             </DialogHeader>
             <p className="text-sm text-gray-600">
-              This permanently removes the session and all {countable.length} of its
-              check-ins. This cannot be undone.
+              Deletes the session and {countable.length} check-ins. Permanent.
             </p>
             <DialogFooter>
               <Button variant="outline" onClick={() => setShowDelete(false)}>Cancel</Button>
@@ -314,14 +313,14 @@ function SessionDetail() {
                     await deleteSession({ data: { accessToken, sessionId } })
                     navigate({ to: '/admin/attendance' })
                   } catch (err) {
-                    setError(err instanceof Error ? err.message : 'Failed to delete session')
+                    setError(err instanceof Error ? err.message : 'Session not deleted. Retry.')
                     setShowDelete(false)
                   } finally {
                     setDeleteBusy(false)
                   }
                 }}
               >
-                {deleteBusy ? 'Deleting…' : 'Yes, delete'}
+                {deleteBusy ? 'Deleting…' : 'Delete session'}
               </Button>
             </DialogFooter>
           </DialogContent>
@@ -355,7 +354,7 @@ function SessionDetail() {
                   await deleteCheckin({ data: { accessToken, recordId } })
                   await loadAll()
                 } catch (err) {
-                  setError(err instanceof Error ? err.message : 'Failed to remove check-in')
+                  setError(err instanceof Error ? err.message : 'Check-in not removed. Retry.')
                 }
               }}
             />
@@ -606,7 +605,7 @@ function ManualCheckinTab({
       } catch (err) {
         if (active) {
           setResults([])
-          setSearchError(err instanceof Error ? err.message : 'Member search failed')
+          setSearchError(err instanceof Error ? err.message : 'Member search failed. Retry.')
         }
       } finally {
         if (active) setSearching(false)
@@ -631,7 +630,7 @@ function ManualCheckinTab({
       )
       await onCheckedIn()
     } catch (err) {
-      setNotice(err instanceof Error ? err.message : 'Failed to check in')
+      setNotice(err instanceof Error ? err.message : 'Check-in failed. Retry.')
     } finally {
       setBusyId(null)
     }
@@ -758,7 +757,7 @@ function QueueTab({
       )
       await onResolved()
     } catch (err) {
-      setQueueError(err instanceof Error ? err.message : 'Failed to confirm match')
+      setQueueError(err instanceof Error ? err.message : 'Match not confirmed. Retry.')
     } finally {
       setBusyId(null)
     }
@@ -773,7 +772,7 @@ function QueueTab({
       await ignoreCheckin({ data: { accessToken, recordId, note: null } })
       await onResolved()
     } catch (err) {
-      setQueueError(err instanceof Error ? err.message : 'Failed to update check-in')
+      setQueueError(err instanceof Error ? err.message : 'Check-in not updated. Retry.')
     } finally {
       setBusyId(null)
     }
@@ -784,7 +783,7 @@ function QueueTab({
       {notice && <p className="text-sm text-[#8B1538]">{notice}</p>}
       {queueError && <div className="p-3 bg-red-50 text-red-700 rounded-lg text-sm">{queueError}</div>}
       {pending.length === 0 && (
-        <p className="py-12 text-center text-gray-500">Nothing to review. All check-ins are matched. 🎉</p>
+        <p className="py-12 text-center text-gray-500">All check-ins matched. 🎉</p>
       )}
       {pending.map(({ record, candidates }) => (
         <Card key={record.id}>

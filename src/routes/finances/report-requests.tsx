@@ -89,7 +89,7 @@ function ReportRequestsPage() {
       setRequests(rows)
     } catch (err) {
       if (isFinancePinRequired(err)) return setPinRequired(true)
-      setError(err instanceof Error ? err.message : 'Failed to load requests')
+      setError(err instanceof Error ? err.message : 'Requests failed to load. Retry.')
     } finally {
       setLoading(false)
     }
@@ -108,7 +108,7 @@ function ReportRequestsPage() {
       await loadData()
     } catch (err) {
       if (isFinancePinRequired(err)) return setPinRequired(true)
-      setError(err instanceof Error ? err.message : 'Failed to release report')
+      setError(err instanceof Error ? err.message : 'Report not released. Retry.')
     } finally {
       setRowBusyId(null)
     }
@@ -127,7 +127,7 @@ function ReportRequestsPage() {
       await loadData()
     } catch (err) {
       if (isFinancePinRequired(err)) return setPinRequired(true)
-      setError(err instanceof Error ? err.message : 'Failed to reject request')
+      setError(err instanceof Error ? err.message : 'Request not rejected. Retry.')
     } finally {
       setRowBusyId(null)
     }
@@ -258,7 +258,7 @@ function ReportRequestsPage() {
                             </Button>
                           </div>
                         ) : (
-                          <span className="text-xs text-gray-400">—</span>
+                          <span className="text-xs text-gray-400">-</span>
                         )}
                       </TableCell>
                     </TableRow>
@@ -283,7 +283,7 @@ function ReportRequestsPage() {
           <DialogHeader>
             <DialogTitle>Reject request</DialogTitle>
             <DialogDescription>
-              Optionally add a note explaining why. The requester will see it.
+              Optional reason, visible to the requester.
             </DialogDescription>
           </DialogHeader>
           <Input
