@@ -44,12 +44,14 @@ import { Route as DirectoryMembersMemberIdRouteImport } from './routes/directory
 import { Route as DirectoryCellGroupsGroupIdRouteImport } from './routes/directory/cell-groups/$groupId'
 import { Route as AdminMinistriesMinistryIdRouteImport } from './routes/admin/ministries/$ministryId'
 import { Route as AdminMembersNewRouteImport } from './routes/admin/members/new'
+import { Route as AdminMembersDataCheckRouteImport } from './routes/admin/members/data-check'
 import { Route as AdminInventoryRequestsRouteImport } from './routes/admin/inventory/requests'
 import { Route as AdminInventoryItemIdRouteImport } from './routes/admin/inventory/$itemId'
 import { Route as AdminCellGroupsGroupIdRouteImport } from './routes/admin/cell-groups/$groupId'
 import { Route as AdminAttendanceWordsRouteImport } from './routes/admin/attendance/words'
 import { Route as AdminAttendanceServicesRouteImport } from './routes/admin/attendance/services'
 import { Route as AdminAttendanceMatchingRouteImport } from './routes/admin/attendance/matching'
+import { Route as AdminAttendanceFollowUpRouteImport } from './routes/admin/attendance/follow-up'
 import { Route as AdminAttendanceAnalyticsRouteImport } from './routes/admin/attendance/analytics'
 import { Route as AdminAttendanceSessionIdRouteImport } from './routes/admin/attendance/$sessionId'
 import { Route as AdminMembersMemberIdEditRouteImport } from './routes/admin/members/$memberId/edit'
@@ -235,6 +237,11 @@ const AdminMembersNewRoute = AdminMembersNewRouteImport.update({
   path: '/admin/members/new',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AdminMembersDataCheckRoute = AdminMembersDataCheckRouteImport.update({
+  id: '/admin/members/data-check',
+  path: '/admin/members/data-check',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AdminInventoryRequestsRoute = AdminInventoryRequestsRouteImport.update({
   id: '/admin/inventory/requests',
   path: '/admin/inventory/requests',
@@ -263,6 +270,11 @@ const AdminAttendanceServicesRoute = AdminAttendanceServicesRouteImport.update({
 const AdminAttendanceMatchingRoute = AdminAttendanceMatchingRouteImport.update({
   id: '/admin/attendance/matching',
   path: '/admin/attendance/matching',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AdminAttendanceFollowUpRoute = AdminAttendanceFollowUpRouteImport.update({
+  id: '/admin/attendance/follow-up',
+  path: '/admin/attendance/follow-up',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AdminAttendanceAnalyticsRoute =
@@ -307,12 +319,14 @@ export interface FileRoutesByFullPath {
   '/profile': typeof ProfileIndexRoute
   '/admin/attendance/$sessionId': typeof AdminAttendanceSessionIdRoute
   '/admin/attendance/analytics': typeof AdminAttendanceAnalyticsRoute
+  '/admin/attendance/follow-up': typeof AdminAttendanceFollowUpRoute
   '/admin/attendance/matching': typeof AdminAttendanceMatchingRoute
   '/admin/attendance/services': typeof AdminAttendanceServicesRoute
   '/admin/attendance/words': typeof AdminAttendanceWordsRoute
   '/admin/cell-groups/$groupId': typeof AdminCellGroupsGroupIdRoute
   '/admin/inventory/$itemId': typeof AdminInventoryItemIdRoute
   '/admin/inventory/requests': typeof AdminInventoryRequestsRoute
+  '/admin/members/data-check': typeof AdminMembersDataCheckRoute
   '/admin/members/new': typeof AdminMembersNewRoute
   '/admin/ministries/$ministryId': typeof AdminMinistriesMinistryIdRoute
   '/directory/cell-groups/$groupId': typeof DirectoryCellGroupsGroupIdRoute
@@ -353,12 +367,14 @@ export interface FileRoutesByTo {
   '/profile': typeof ProfileIndexRoute
   '/admin/attendance/$sessionId': typeof AdminAttendanceSessionIdRoute
   '/admin/attendance/analytics': typeof AdminAttendanceAnalyticsRoute
+  '/admin/attendance/follow-up': typeof AdminAttendanceFollowUpRoute
   '/admin/attendance/matching': typeof AdminAttendanceMatchingRoute
   '/admin/attendance/services': typeof AdminAttendanceServicesRoute
   '/admin/attendance/words': typeof AdminAttendanceWordsRoute
   '/admin/cell-groups/$groupId': typeof AdminCellGroupsGroupIdRoute
   '/admin/inventory/$itemId': typeof AdminInventoryItemIdRoute
   '/admin/inventory/requests': typeof AdminInventoryRequestsRoute
+  '/admin/members/data-check': typeof AdminMembersDataCheckRoute
   '/admin/members/new': typeof AdminMembersNewRoute
   '/admin/ministries/$ministryId': typeof AdminMinistriesMinistryIdRoute
   '/directory/cell-groups/$groupId': typeof DirectoryCellGroupsGroupIdRoute
@@ -400,12 +416,14 @@ export interface FileRoutesById {
   '/profile/': typeof ProfileIndexRoute
   '/admin/attendance/$sessionId': typeof AdminAttendanceSessionIdRoute
   '/admin/attendance/analytics': typeof AdminAttendanceAnalyticsRoute
+  '/admin/attendance/follow-up': typeof AdminAttendanceFollowUpRoute
   '/admin/attendance/matching': typeof AdminAttendanceMatchingRoute
   '/admin/attendance/services': typeof AdminAttendanceServicesRoute
   '/admin/attendance/words': typeof AdminAttendanceWordsRoute
   '/admin/cell-groups/$groupId': typeof AdminCellGroupsGroupIdRoute
   '/admin/inventory/$itemId': typeof AdminInventoryItemIdRoute
   '/admin/inventory/requests': typeof AdminInventoryRequestsRoute
+  '/admin/members/data-check': typeof AdminMembersDataCheckRoute
   '/admin/members/new': typeof AdminMembersNewRoute
   '/admin/ministries/$ministryId': typeof AdminMinistriesMinistryIdRoute
   '/directory/cell-groups/$groupId': typeof DirectoryCellGroupsGroupIdRoute
@@ -448,12 +466,14 @@ export interface FileRouteTypes {
     | '/profile'
     | '/admin/attendance/$sessionId'
     | '/admin/attendance/analytics'
+    | '/admin/attendance/follow-up'
     | '/admin/attendance/matching'
     | '/admin/attendance/services'
     | '/admin/attendance/words'
     | '/admin/cell-groups/$groupId'
     | '/admin/inventory/$itemId'
     | '/admin/inventory/requests'
+    | '/admin/members/data-check'
     | '/admin/members/new'
     | '/admin/ministries/$ministryId'
     | '/directory/cell-groups/$groupId'
@@ -494,12 +514,14 @@ export interface FileRouteTypes {
     | '/profile'
     | '/admin/attendance/$sessionId'
     | '/admin/attendance/analytics'
+    | '/admin/attendance/follow-up'
     | '/admin/attendance/matching'
     | '/admin/attendance/services'
     | '/admin/attendance/words'
     | '/admin/cell-groups/$groupId'
     | '/admin/inventory/$itemId'
     | '/admin/inventory/requests'
+    | '/admin/members/data-check'
     | '/admin/members/new'
     | '/admin/ministries/$ministryId'
     | '/directory/cell-groups/$groupId'
@@ -540,12 +562,14 @@ export interface FileRouteTypes {
     | '/profile/'
     | '/admin/attendance/$sessionId'
     | '/admin/attendance/analytics'
+    | '/admin/attendance/follow-up'
     | '/admin/attendance/matching'
     | '/admin/attendance/services'
     | '/admin/attendance/words'
     | '/admin/cell-groups/$groupId'
     | '/admin/inventory/$itemId'
     | '/admin/inventory/requests'
+    | '/admin/members/data-check'
     | '/admin/members/new'
     | '/admin/ministries/$ministryId'
     | '/directory/cell-groups/$groupId'
@@ -587,12 +611,14 @@ export interface RootRouteChildren {
   ProfileIndexRoute: typeof ProfileIndexRoute
   AdminAttendanceSessionIdRoute: typeof AdminAttendanceSessionIdRoute
   AdminAttendanceAnalyticsRoute: typeof AdminAttendanceAnalyticsRoute
+  AdminAttendanceFollowUpRoute: typeof AdminAttendanceFollowUpRoute
   AdminAttendanceMatchingRoute: typeof AdminAttendanceMatchingRoute
   AdminAttendanceServicesRoute: typeof AdminAttendanceServicesRoute
   AdminAttendanceWordsRoute: typeof AdminAttendanceWordsRoute
   AdminCellGroupsGroupIdRoute: typeof AdminCellGroupsGroupIdRoute
   AdminInventoryItemIdRoute: typeof AdminInventoryItemIdRoute
   AdminInventoryRequestsRoute: typeof AdminInventoryRequestsRoute
+  AdminMembersDataCheckRoute: typeof AdminMembersDataCheckRoute
   AdminMembersNewRoute: typeof AdminMembersNewRoute
   AdminMinistriesMinistryIdRoute: typeof AdminMinistriesMinistryIdRoute
   DirectoryCellGroupsGroupIdRoute: typeof DirectoryCellGroupsGroupIdRoute
@@ -858,6 +884,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminMembersNewRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/admin/members/data-check': {
+      id: '/admin/members/data-check'
+      path: '/admin/members/data-check'
+      fullPath: '/admin/members/data-check'
+      preLoaderRoute: typeof AdminMembersDataCheckRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/admin/inventory/requests': {
       id: '/admin/inventory/requests'
       path: '/admin/inventory/requests'
@@ -898,6 +931,13 @@ declare module '@tanstack/react-router' {
       path: '/admin/attendance/matching'
       fullPath: '/admin/attendance/matching'
       preLoaderRoute: typeof AdminAttendanceMatchingRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/admin/attendance/follow-up': {
+      id: '/admin/attendance/follow-up'
+      path: '/admin/attendance/follow-up'
+      fullPath: '/admin/attendance/follow-up'
+      preLoaderRoute: typeof AdminAttendanceFollowUpRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/admin/attendance/analytics': {
@@ -947,12 +987,14 @@ const rootRouteChildren: RootRouteChildren = {
   ProfileIndexRoute: ProfileIndexRoute,
   AdminAttendanceSessionIdRoute: AdminAttendanceSessionIdRoute,
   AdminAttendanceAnalyticsRoute: AdminAttendanceAnalyticsRoute,
+  AdminAttendanceFollowUpRoute: AdminAttendanceFollowUpRoute,
   AdminAttendanceMatchingRoute: AdminAttendanceMatchingRoute,
   AdminAttendanceServicesRoute: AdminAttendanceServicesRoute,
   AdminAttendanceWordsRoute: AdminAttendanceWordsRoute,
   AdminCellGroupsGroupIdRoute: AdminCellGroupsGroupIdRoute,
   AdminInventoryItemIdRoute: AdminInventoryItemIdRoute,
   AdminInventoryRequestsRoute: AdminInventoryRequestsRoute,
+  AdminMembersDataCheckRoute: AdminMembersDataCheckRoute,
   AdminMembersNewRoute: AdminMembersNewRoute,
   AdminMinistriesMinistryIdRoute: AdminMinistriesMinistryIdRoute,
   DirectoryCellGroupsGroupIdRoute: DirectoryCellGroupsGroupIdRoute,
