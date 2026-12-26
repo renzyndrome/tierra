@@ -3,7 +3,7 @@
 // (full page) and the admin dashboard "Attendance" tab (embedded).
 
 import { Link, useNavigate } from '@tanstack/react-router'
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useMemo } from 'react'
 import { useAuth } from './AuthProvider'
 import {
   getSessions,
@@ -35,6 +35,8 @@ function todayLocal(): string {
   // en-CA renders as YYYY-MM-DD in the local timezone.
   return new Date().toLocaleDateString('en-CA')
 }
+
+const SESSIONS_PER_PAGE = 10
 
 function formatDate(dateStr: string): string {
   try {
@@ -80,6 +82,9 @@ export function AttendanceManager({ embedded = false }: AttendanceManagerProps) 
   const [createError, setCreateError] = useState('')
 
   const [rowBusyId, setRowBusyId] = useState<string | null>(null)
+  const [typeFilter, setTypeFilter] = useState('')
+  const [reviewOnly, setReviewOnly] = useState(false)
+  const [page, setPage] = useState(0)
   const [closingOverdue, setClosingOverdue] = useState(false)
 
   const load = useCallback(async () => {
@@ -164,6 +169,19 @@ export function AttendanceManager({ embedded = false }: AttendanceManagerProps) 
 
   const overdueCount = sessions.filter((s) => s.is_overdue).length
 
+  // List filters and pages, so the list stays short.
+  const shownSessions = useMemo(
+    () =>
+      sessions.filter(
+        (s) => (!typeFilter || s.service_type_id === typeFilter) && (!reviewOnly || (s.pending_count ?? 0) > 0),
+      ),
+    [sessions, typeFilter, reviewOnly],
+  )
+  const pageCount = Math.max(1, Math.ceil(shownSessions.length / SESSIONS_PER_PAGE))
+  const currentPage = Math.min(page, pageCount - 1)
+  const pageSessions = shownSessions.slice(currentPage * SESSIONS_PER_PAGE, (currentPage + 1) * SESSIONS_PER_PAGE)
+  const reviewCount = sessions.filter((s) => (s.pending_count ?? 0) > 0).length
+
   const handleCloseOverdue = async () => {
     if (!accessToken) return
     setClosingOverdue(true)
@@ -180,7 +198,7 @@ export function AttendanceManager({ embedded = false }: AttendanceManagerProps) 
 
   const body = (
     <>
-      <div className="flex items-center justify-between mb-6 flex-wrap gap-3">
+      <div className="flex items-center justify-between mb-4 flex-wrap gap-3">
         <div>
           {!embedded && (
             <div className="flex items-center gap-2 text-sm text-gray-500 mb-1">
@@ -246,70 +264,137 @@ export function AttendanceManager({ embedded = false }: AttendanceManagerProps) 
           </CardContent>
         </Card>
       ) : (
-        <div className="grid gap-3">
-          {sessions.map((s) => (
-            <Card key={s.id} className="hover:shadow-md transition-shadow">
-              <CardContent className="p-4 flex items-center justify-between flex-wrap gap-3">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <h3 className="font-semibold text-gray-900">{s.service_type?.name ?? 'Service'}</h3>
-                    {s.is_overdue ? (
-                      <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 text-xs font-medium">Overdue</span>
-                    ) : s.is_open ? (
-                      <span className="px-2 py-0.5 rounded-full bg-green-100 text-green-700 text-xs font-medium">Open</span>
-                    ) : (
-                      <span className="px-2 py-0.5 rounded-full bg-gray-200 text-gray-600 text-xs font-medium">Closed</span>
-                    )}
-                    {(s.pending_count ?? 0) > 0 && (
-                      <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 text-xs font-medium">
-                        {s.pending_count} to review
-                      </span>
-                    )}
+        <>
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            <label htmlFor="session-type-filter" className="sr-only">Service</label>
+            <select
+              id="session-type-filter"
+              value={typeFilter}
+              onChange={(e) => { setTypeFilter(e.target.value); setPage(0) }}
+              className="min-h-[44px] sm:min-h-0 sm:h-9 rounded-md border border-gray-300 bg-white px-3 text-sm outline-none focus:ring-2 focus:ring-[#8B1538]"
+            >
+              <option value="">All services</option>
+              {serviceTypes.map((t) => (
+                <option key={t.id} value={t.id}>{t.name}</option>
+              ))}
+            </select>
+            <Button
+              variant={reviewOnly ? 'default' : 'outline'}
+              size="sm"
+              aria-pressed={reviewOnly}
+              onClick={() => { setReviewOnly((v) => !v); setPage(0) }}
+              className={`min-h-[44px] sm:min-h-0 sm:h-9 ${reviewOnly ? 'bg-[#8B1538] hover:bg-[#6B0F2B]' : ''}`}
+            >
+              To review ({reviewCount})
+            </Button>
+            <p className="ml-auto text-sm text-gray-600" aria-live="polite">
+              {shownSessions.length === 0
+                ? 'No sessions'
+                : `${currentPage * SESSIONS_PER_PAGE + 1} to ${currentPage * SESSIONS_PER_PAGE + pageSessions.length} of ${shownSessions.length}`}
+            </p>
+          </div>
+
+          {shownSessions.length === 0 ? (
+            <div className="rounded-lg border border-gray-200 bg-white py-10 text-center text-sm text-gray-600">
+              No sessions for these filters.
+            </div>
+          ) : (
+            <ul className="divide-y divide-gray-100 overflow-hidden rounded-lg border border-gray-200 bg-white">
+              {pageSessions.map((s) => (
+                <li
+                  key={s.id}
+                  className="relative flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-2.5 hover:bg-gray-50"
+                >
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      {/* The link covers the row, so a click anywhere opens the session. */}
+                      <Link
+                        to="/admin/attendance/$sessionId"
+                        params={{ sessionId: s.id }}
+                        className="font-semibold text-gray-900 outline-none after:absolute after:inset-0 hover:text-[#8B1538] focus-visible:underline"
+                      >
+                        {s.service_type?.name ?? 'Service'}
+                      </Link>
+                      {s.is_overdue ? (
+                        <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-xs font-medium">Overdue</span>
+                      ) : s.is_open ? (
+                        <span className="px-2 py-0.5 rounded-full bg-green-100 text-green-800 text-xs font-medium">Open</span>
+                      ) : (
+                        <span className="px-2 py-0.5 rounded-full bg-gray-200 text-gray-700 text-xs font-medium">Closed</span>
+                      )}
+                      {(s.pending_count ?? 0) > 0 && (
+                        <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-xs font-medium">
+                          {s.pending_count} to review
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-sm text-gray-600">
+                      {formatDate(s.session_date)}
+                      {s.satellite?.name ? ` · ${s.satellite.name}` : ''}
+                      {s.title ? ` · ${s.title}` : ''}
+                    </p>
                   </div>
-                  <p className="text-sm text-gray-500 mt-0.5">
-                    {formatDate(s.session_date)}
-                    {s.satellite?.name ? ` · ${s.satellite.name}` : ''}
-                    {s.title ? ` · ${s.title}` : ''}
-                  </p>
-                </div>
-                <div className="flex items-center gap-4">
-                  <div className="text-center">
-                    <p className="text-2xl font-bold text-[#8B1538] leading-none">{s.checkin_count ?? 0}</p>
-                    <p className="text-xs text-gray-400">checked in</p>
-                  </div>
-                  <div className="flex gap-2">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() =>
-                        window.open(
-                          `/display/${s.qr_token}`,
-                          '_blank',
-                          'popup,noopener,noreferrer,width=1024,height=1200',
-                        )
-                      }
-                    >
-                      Show QR
-                    </Button>
-                    <Link to="/admin/attendance/$sessionId" params={{ sessionId: s.id }}>
-                      <Button variant="outline" size="sm">Manage</Button>
-                    </Link>
-                    {canWrite && (
+                  <div className="flex items-center gap-3">
+                    <p className="text-sm text-gray-600">
+                      <span className="text-lg font-bold text-[#8B1538]">{s.checkin_count ?? 0}</span> checked in
+                    </p>
+                    <div className="relative z-10 flex gap-2">
                       <Button
                         variant="outline"
                         size="sm"
-                        disabled={rowBusyId === s.id}
-                        onClick={() => toggleOpen(s)}
+                        className="min-h-[44px] sm:min-h-0"
+                        onClick={() =>
+                          window.open(
+                            `/display/${s.qr_token}`,
+                            '_blank',
+                            'popup,noopener,noreferrer,width=1024,height=1200',
+                          )
+                        }
                       >
-                        {s.is_open ? 'Close' : 'Reopen'}
+                        Show QR
                       </Button>
-                    )}
+                      {canWrite && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="min-h-[44px] sm:min-h-0"
+                          disabled={rowBusyId === s.id}
+                          onClick={() => toggleOpen(s)}
+                        >
+                          {s.is_open ? 'Close' : 'Reopen'}
+                        </Button>
+                      )}
+                    </div>
                   </div>
-                </div>
-              </CardContent>
-            </Card>
-          ))}
-        </div>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          {pageCount > 1 && (
+            <div className="mt-3 flex items-center justify-end gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                className="min-h-[44px] sm:min-h-0"
+                disabled={currentPage === 0}
+                onClick={() => setPage(currentPage - 1)}
+              >
+                Previous
+              </Button>
+              <span className="text-sm text-gray-600">Page {currentPage + 1} of {pageCount}</span>
+              <Button
+                variant="outline"
+                size="sm"
+                className="min-h-[44px] sm:min-h-0"
+                disabled={currentPage >= pageCount - 1}
+                onClick={() => setPage(currentPage + 1)}
+              >
+                Next
+              </Button>
+            </div>
+          )}
+        </>
       )}
 
       {/* Create session dialog */}

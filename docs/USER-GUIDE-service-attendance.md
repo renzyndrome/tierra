@@ -61,7 +61,11 @@ Each row shows:
 - An amber **"N to review"** badge when check-ins need your attention
 - The date, satellite, and label
 - A big number = **how many people have checked in**
-- Buttons: **Show QR**, **Manage**, **Close / Reopen**
+- Buttons: **Show QR**, **Close / Reopen**
+
+Click a row (or the service name) to open the session. The list shows 10
+sessions per page: use **Previous** and **Next**. The **service** dropdown and
+the **To review** button narrow the list.
 
 ---
 
@@ -73,7 +77,7 @@ People check in by scanning the session's QR code with their phone camera.
   session). A full-screen QR page opens in a new window — put this on the TV,
   projector, or a tablet at the entrance.
 - If the person running the screen is **not signed in** (e.g. the tech booth),
-  open the session with **Manage** and click **Copy shareable link**, then send them
+  open the session (click its row) and click **Copy shareable link**, then send them
   that link. It opens the same QR display without needing an account.
 
 > Keep the QR visible for the whole service — latecomers still need it.
@@ -203,7 +207,7 @@ used only when the session has no word list.
 
 Use this for anyone without a phone, with a dead battery, or who needs help.
 
-1. Click **Manage** on the session.
+1. Click the session row to open it.
 2. Open the **Manual check-in** tab.
    *(This tab only appears while the session is **Open** and you have manage access.)*
 3. Type the person's name in **Search members by name…**
@@ -272,7 +276,7 @@ Anything it isn't confident about is parked for a human to decide — that's you
 The queue holds only self check-ins from the QR form. Walk-ins registered at the
 booth (section 4) skip it.
 
-1. Click **Manage** on the session → **Review queue** tab.
+1. Click the session row → **Review queue** tab.
    The tab shows a count, and the session row shows the amber **"N to review"** badge.
 2. For each person marked **Needs review** you'll see **Suggested matches**. Choose one:
    - **Pick a suggested member** — if it's the same person (e.g. "Jun Dela Cruz" =

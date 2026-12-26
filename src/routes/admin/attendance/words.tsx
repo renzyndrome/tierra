@@ -190,13 +190,27 @@ function PropheticSetsPage() {
             </CardContent>
           </Card>
         ) : (
-          <div className="space-y-3">
+          <ul className="divide-y divide-gray-100 overflow-hidden rounded-lg border border-gray-200 bg-white">
             {visible.map((set) => (
-              <Card key={set.id}>
-                <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+              <li
+                key={set.id}
+                className="relative flex flex-col gap-2 px-4 py-2.5 hover:bg-gray-50 sm:flex-row sm:items-center sm:justify-between"
+              >
                   <div className="min-w-0">
-                    <p className="font-semibold text-gray-900">{set.title}</p>
-                    <p className="mt-0.5 text-sm text-gray-500">
+                    {canWrite && !set.is_archived ? (
+                      // The button covers the row, so a click anywhere opens the editor.
+                      <button
+                        type="button"
+                        disabled={busyId === set.id}
+                        onClick={() => startEdit(set)}
+                        className="text-left font-semibold text-gray-900 outline-none after:absolute after:inset-0 hover:text-[#8B1538] focus-visible:underline"
+                      >
+                        {set.title}
+                      </button>
+                    ) : (
+                      <p className="font-semibold text-gray-900">{set.title}</p>
+                    )}
+                    <p className="text-sm text-gray-600">
                       {[
                         set.service_type_name ?? 'Any service',
                         formatDate(set.service_date),
@@ -208,12 +222,7 @@ function PropheticSetsPage() {
                     </p>
                   </div>
                   {canWrite && (
-                    <div className="flex shrink-0 flex-wrap gap-2">
-                      {!set.is_archived && (
-                        <Button size="sm" variant="outline" disabled={busyId === set.id} onClick={() => startEdit(set)}>
-                          Edit
-                        </Button>
-                      )}
+                    <div className="relative z-10 flex shrink-0 flex-wrap gap-2">
                       <Button
                         size="sm"
                         variant="ghost"
@@ -244,10 +253,9 @@ function PropheticSetsPage() {
                       )}
                     </div>
                   )}
-                </CardContent>
-              </Card>
+              </li>
             ))}
-          </div>
+          </ul>
         )}
       </div>
 
