@@ -24,11 +24,16 @@ export const getFinancePinStatus = createServerFn({ method: 'POST' })
   .handler(async ({ data }) => {
     const caller = await requirePermission(data.accessToken, 'finances.read')
     const admin = createServerAdminClient()
-    const { data: row } = await admin
+    const { data: row, error } = await admin
       .from('user_finance_pins')
       .select('user_id')
       .eq('user_id', caller.userId)
       .maybeSingle()
+    // A failed read is not "no PIN": that state shows the set-PIN form.
+    if (error) {
+      console.error('Finance PIN status read failed:', error)
+      throw new Error('Finance PIN status not loaded. Retry.')
+    }
     return { hasPin: !!row }
   })
 
