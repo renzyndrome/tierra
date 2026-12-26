@@ -336,6 +336,35 @@ your count stays correct.
 
 ---
 
+### Match names across all services (Name matching)
+
+People often type a short or informal name, such as "SJ" or "Wil". Those check-ins
+stay unlinked, and reports list them as "Not in records".
+
+Open **Attendance → Match names**. The page lists every unlinked check-in from all
+services, grouped by the name typed, most frequent first.
+
+For each name:
+
+1. Pick a **suggested member**, or use **Search members** to find the right record.
+   One click links every check-in of that name.
+2. If the person is not in the directory, choose **Add as member**,
+   type the full name, and add the record. All check-ins of that name link to it.
+
+Notes:
+
+- If the member is already checked in to a service, the extra check-in is marked
+  as a duplicate. It is not counted twice.
+- After the same typed name is linked to the same member two times, later
+  check-ins with that name link by themselves. This happens only when no other
+  member fits the name. A name such as "John" that fits several members, or a
+  name linked to two different members, always goes to review.
+- A card with the note "Typed more than once at 1 service" may be two different
+  people who use the same short name. One link counts one person per service.
+  When they are different people, link them one by one from that service's
+  Check-ins list.
+- A wrong link can be changed from the service's Check-ins list (**Change**).
+
 ## 6. Close the session
 
 Once the service is over, click **Close session** (on the row or inside the session).
@@ -366,14 +395,59 @@ A session still open after its service date (Philippine time) is **Overdue**.
 - The **Check-ins** tab inside a session lists everyone, with how they checked in
   (*QR (self)*, *QR (guest)*, or *Manual*).
 - **Admin → Attendance → View analytics** shows the bigger picture:
-  - **Attendance trend** over time, with a **First-timers** line. A booth check-in
-    counts only when **First timer** was ticked. A directory member checked in
-    at the booth never counts. A QR check-in counts on the member's first
-    check-in on record.
+  - **Attendance trend**, grouped **By week** (default), **By month** or
+    **By service**. Week and month show one bar per period, split by service. A week runs Sunday
+    to Saturday.
+    The table below the chart shows services, attendance, average, first-timers
+    and the change from the period before. A week or month that has not ended
+    shows **In progress**.
+  - **Best month**, **Lowest month** and **Best service day** tiles.
+  - **First-timers** count only when staff ticked **First timer** at the booth.
   - **By service** and **By satellite**
   - **Most consistent attendees**
 
+### See who attended one service (Services page)
+
+Open **Attendance → Services**. The latest service opens. Select another service from the list. The table shows
+each attendee with the name in records, the name typed, the status, the method
+and the check-in time.
+
+- Select a column heading to sort (for example **Time**).
+- Type in **Search** to find a name.
+- Use the filter buttons: **All**, **In records**, **Not in records**, **First-timers**.
+- **Export to Excel** saves the rows on screen.
+- **Manage service** opens the session to fix a check-in.
+
+The page is view only. The link in the address bar keeps the selected service.
+
 ---
+
+### Export to Excel (monthly or year-end report)
+
+Open **Attendance → View analytics**. Set the **Period** (This year, Last year,
+Last 3 months, All time, or Custom dates), and optionally a **Service** and a
+**Satellite**. The numbers and charts follow the filters. Select **Export to Excel**.
+
+The file has these sheets:
+
+| Sheet | Content |
+|---|---|
+| Summary | Services held, total and average attendance, people in records, names not in records, totals by service and by month |
+| Services | One row per service: date, attendance, in records, not in records, first-timers |
+| People | One row per person: name on the member record, satellite, services attended, count per service type, first and last date |
+| One sheet per service (for example "Family Sunday Service") | People who attended that service down the side, its dates across the top (month, then day), a ✓ where the person attended, and a total |
+| Check-ins | Every check-in: name in records, name typed, status, time |
+
+A person counts once per service, so the totals can be a little lower than the
+check-in count on screen. Services with no check-in are left out. For a
+clean file, clear the **Match names** page first: unlinked names appear as "No" in
+the "In records" column. "First-timers" counts only the answer staff recorded at
+the booth.
+
+Each sheet has a colored header that stays in view during a scroll. The Services,
+People and Check-ins sheets have filter arrows on the header. The service sheets
+have a green cell for each ✓ and an **Attendance** row at the bottom with the
+count for each date.
 
 ## Troubleshooting
 

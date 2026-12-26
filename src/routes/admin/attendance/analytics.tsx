@@ -2,25 +2,29 @@
 // breakdowns, first-timer detection, and top attendees.
 
 import { createFileRoute, Link } from '@tanstack/react-router'
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import {
   BarChart,
   Bar,
-  LineChart,
-  Line,
   XAxis,
   YAxis,
   CartesianGrid,
   Tooltip,
   ResponsiveContainer,
-  Legend,
 } from 'recharts'
 import { useAuth } from '../../../components/AuthProvider'
 import { AdminRoute } from '../../../components/ProtectedRoute'
 import { getAttendanceStats, getServiceTypes } from '../../../server/functions/attendance'
+import { getAttendanceExport } from '../../../server/functions/attendanceReports'
+import { getSatellites } from '../../../server/functions/satellites'
+import { buildAttendanceSheets } from '../../../lib/attendanceReport'
+import { downloadWorkbook } from '../../../lib/export'
+import { churchToday } from '../../../lib/sessionSchedule'
+import { hasPermission } from '../../../lib/auth'
 import type { AttendanceStats, ServiceType } from '../../../lib/types'
 import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/card'
 import { Button } from '../../../components/ui/button'
+import { TrendHighlights, TrendSection } from '../../../components/attendance/TrendSection'
 
 export const Route = createFileRoute('/admin/attendance/analytics')({
   component: () => (
@@ -30,65 +34,127 @@ export const Route = createFileRoute('/admin/attendance/analytics')({
   ),
 })
 
-function shortDate(dateStr: string): string {
-  try {
-    return new Date(dateStr + 'T00:00:00').toLocaleDateString('en-PH', { month: 'short', day: 'numeric' })
-  } catch {
-    return dateStr
-  }
-}
-
 function StatTile({ label, value, tone }: { label: string; value: string | number; tone?: string }) {
   return (
-    <Card>
-      <CardContent className="p-4">
-        <p className={`text-3xl font-bold ${tone ?? 'text-[#8B1538]'}`}>{value}</p>
-        <p className="text-sm text-gray-500 mt-1">{label}</p>
-      </CardContent>
-    </Card>
+    <div className="rounded-lg border border-gray-200 bg-white px-3 py-2.5">
+      <p className="text-xs text-gray-600">{label}</p>
+      <p className={`text-2xl font-bold leading-tight ${tone ?? 'text-[#8B1538]'}`}>{value}</p>
+    </div>
   )
 }
 
+const selectClass =
+  'min-h-[44px] sm:min-h-0 sm:h-9 px-3 py-1.5 border border-gray-300 rounded-md focus:ring-2 focus:ring-[#8B1538] outline-none text-sm bg-white'
+
+type PeriodKey = 'year' | 'last_year' | 'quarter' | 'all' | 'custom'
+
+const PERIOD_LABELS: Record<PeriodKey, string> = {
+  year: 'This year',
+  last_year: 'Last year',
+  quarter: 'Last 3 months',
+  all: 'All time',
+  custom: 'Custom dates',
+}
+
+// First and last service date of a preset period, by the church calendar.
+function periodRange(period: PeriodKey, today: string): { from?: string; to?: string } {
+  const year = Number(today.slice(0, 4))
+  if (period === 'year') return { from: `${year}-01-01`, to: `${year}-12-31` }
+  if (period === 'last_year') return { from: `${year - 1}-01-01`, to: `${year - 1}-12-31` }
+  if (period === 'quarter') {
+    const d = new Date(`${today}T00:00:00Z`)
+    d.setUTCDate(1)
+    d.setUTCMonth(d.getUTCMonth() - 2)
+    return { from: d.toISOString().slice(0, 10), to: today }
+  }
+  return {}
+}
+
 function AttendanceAnalytics() {
-  const { session } = useAuth()
+  const { session, profile } = useAuth()
   const accessToken = session?.access_token
+  const canMatch = profile ? hasPermission(profile.role, 'registration.write') : false
 
   const [stats, setStats] = useState<AttendanceStats | null>(null)
   const [serviceTypes, setServiceTypes] = useState<ServiceType[]>([])
+  const [satellites, setSatellites] = useState<{ id: string; name: string }[]>([])
   const [serviceFilter, setServiceFilter] = useState('')
+  const [satelliteFilter, setSatelliteFilter] = useState('')
+  const [period, setPeriod] = useState<PeriodKey>('year')
+  const [customFrom, setCustomFrom] = useState('')
+  const [customTo, setCustomTo] = useState('')
   const [loading, setLoading] = useState(true)
+  const [exporting, setExporting] = useState(false)
   const [error, setError] = useState('')
+
+  const range = useMemo(
+    () =>
+      period === 'custom'
+        ? { from: customFrom || undefined, to: customTo || undefined }
+        : periodRange(period, churchToday()),
+    [period, customFrom, customTo],
+  )
+  const filters = useMemo(
+    () => ({
+      serviceTypeId: serviceFilter || undefined,
+      satelliteId: satelliteFilter || undefined,
+      from: range.from,
+      to: range.to,
+    }),
+    [serviceFilter, satelliteFilter, range],
+  )
+
+  // Only the latest request may update the screen (fast filter changes).
+  const latestLoad = useRef(0)
 
   const load = useCallback(async () => {
     if (!accessToken) return
+    const id = ++latestLoad.current
     setLoading(true)
     setError('')
     try {
       const [s, types] = await Promise.all([
-        getAttendanceStats({
-          data: { accessToken, serviceTypeId: serviceFilter || undefined },
-        }),
+        getAttendanceStats({ data: { accessToken, ...filters } }),
         getServiceTypes({ data: { accessToken } }),
       ])
+      if (id !== latestLoad.current) return
       setStats(s)
       setServiceTypes(types)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load analytics')
+      if (id === latestLoad.current) setError(err instanceof Error ? err.message : 'Failed to load analytics')
     } finally {
-      setLoading(false)
+      if (id === latestLoad.current) setLoading(false)
     }
-  }, [accessToken, serviceFilter])
+  }, [accessToken, filters])
 
   useEffect(() => {
     load()
   }, [load])
 
-  const trendData =
-    stats?.trend.map((t) => ({
-      name: shortDate(t.session_date),
-      Attendance: t.count,
-      'First-timers': t.first_timers,
-    })) ?? []
+  useEffect(() => {
+    // Satellite names are public-read; a failed load only hides the filter.
+    getSatellites({ data: false })
+      .then((list) => setSatellites(list.map((s) => ({ id: s.id, name: s.name }))))
+      .catch(() => setSatellites([]))
+  }, [])
+
+  const handleExport = async () => {
+    if (!accessToken) return
+    setExporting(true)
+    setError('')
+    try {
+      const data = await getAttendanceExport({ data: { accessToken, ...filters } })
+      if (data.sessions.length === 0) {
+        setError('No services in this period. Change the filters.')
+        return
+      }
+      await downloadWorkbook('attendance-report', buildAttendanceSheets(data))
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Export failed. Retry.')
+    } finally {
+      setExporting(false)
+    }
+  }
 
   const serviceData =
     stats?.byService.map((s) => ({ name: s.service_name, Attendance: s.count })) ?? []
@@ -98,10 +164,10 @@ function AttendanceAnalytics() {
 
   return (
     <div className="min-h-screen bg-gray-50">
-      <div className="max-w-6xl mx-auto px-4 py-8">
-        <div className="flex items-center justify-between flex-wrap gap-3 mb-6">
+      <div className="max-w-6xl mx-auto px-4 py-6">
+        <div className="flex items-center justify-between flex-wrap gap-3 mb-4">
           <div>
-            <div className="flex items-center gap-2 text-sm text-gray-500 mb-1">
+            <div className="flex items-center gap-2 text-sm text-gray-600 mb-1">
               <Link to="/admin/attendance" className="hover:text-[#8B1538]">Attendance</Link>
               <span>/</span>
               <span>Analytics</span>
@@ -109,74 +175,122 @@ function AttendanceAnalytics() {
             <h1 className="text-2xl font-bold text-gray-900">Attendance Analytics</h1>
           </div>
           <div className="flex items-center gap-2">
-            <select
-              value={serviceFilter}
-              onChange={(e) => setServiceFilter(e.target.value)}
-              className="px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-[#8B1538] outline-none text-sm"
+            <Button
+              onClick={handleExport}
+              disabled={exporting || loading}
+              className="min-h-[44px] sm:min-h-0 bg-[#8B1538] hover:bg-[#6B0F2B]"
             >
+              {exporting ? 'Exporting…' : 'Export to Excel'}
+            </Button>
+            <Link to="/admin/attendance"><Button variant="outline" className="min-h-[44px] sm:min-h-0">Back</Button></Link>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-end gap-3 mb-4">
+          <div>
+            <label htmlFor="period" className="block text-xs font-medium text-gray-600 mb-1">Period</label>
+            <select id="period" value={period} onChange={(e) => setPeriod(e.target.value as PeriodKey)} className={selectClass}>
+              {(Object.keys(PERIOD_LABELS) as PeriodKey[]).map((key) => (
+                <option key={key} value={key}>{PERIOD_LABELS[key]}</option>
+              ))}
+            </select>
+          </div>
+          {period === 'custom' && (
+            <>
+              <div>
+                <label htmlFor="from" className="block text-xs font-medium text-gray-600 mb-1">From</label>
+                <input id="from" type="date" value={customFrom} onChange={(e) => setCustomFrom(e.target.value)} className={selectClass} />
+              </div>
+              <div>
+                <label htmlFor="to" className="block text-xs font-medium text-gray-600 mb-1">To</label>
+                <input id="to" type="date" value={customTo} onChange={(e) => setCustomTo(e.target.value)} className={selectClass} />
+              </div>
+            </>
+          )}
+          <div>
+            <label htmlFor="service" className="block text-xs font-medium text-gray-600 mb-1">Service</label>
+            <select id="service" value={serviceFilter} onChange={(e) => setServiceFilter(e.target.value)} className={selectClass}>
               <option value="">All services</option>
               {serviceTypes.map((t) => (
                 <option key={t.id} value={t.id}>{t.name}</option>
               ))}
             </select>
-            <Link to="/admin/attendance"><Button variant="outline">Back</Button></Link>
           </div>
+          {satellites.length > 0 && (
+            <div>
+              <label htmlFor="satellite" className="block text-xs font-medium text-gray-600 mb-1">Satellite</label>
+              <select id="satellite" value={satelliteFilter} onChange={(e) => setSatelliteFilter(e.target.value)} className={selectClass}>
+                <option value="">All satellites</option>
+                {satellites.map((s) => (
+                  <option key={s.id} value={s.id}>{s.name}</option>
+                ))}
+              </select>
+            </div>
+          )}
         </div>
 
-        {error && <div className="mb-4 p-3 bg-red-50 text-red-700 rounded-lg text-sm">{error}</div>}
+        {error && <div role="alert" className="mb-4 p-3 bg-red-50 text-red-700 rounded-lg text-sm">{error}</div>}
 
-        {loading ? (
-          <div className="py-20 text-center text-gray-500">Loading analytics…</div>
+        {loading && !stats ? (
+          <div className="py-20 text-center text-gray-600">Loading analytics…</div>
         ) : !stats || stats.totalCheckins === 0 ? (
-          <Card>
-            <CardContent className="py-16 text-center text-gray-500">
-              No attendance data yet. Once check-ins come in, analytics will appear here.
+          <Card aria-busy={loading} className={loading ? 'opacity-50' : undefined}>
+            <CardContent className="py-16 text-center text-gray-600">
+              No check-ins for these filters.
             </CardContent>
           </Card>
         ) : (
-          <div className="space-y-6">
+          <div aria-busy={loading} className={`space-y-4 transition-opacity ${loading ? 'opacity-50' : ''}`}>
             {/* Stat tiles */}
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
               <StatTile label="Total check-ins" value={stats.totalCheckins} />
+              <StatTile label="Services held" value={stats.servicesHeld} />
+              <StatTile
+                label="Average per service"
+                value={stats.servicesHeld > 0 ? Math.round(stats.totalCheckins / stats.servicesHeld) : 0}
+              />
               <StatTile label="Unique members" value={stats.uniqueMembers} />
               <StatTile
                 label="Matched"
                 value={`${stats.totalCheckins > 0 ? Math.round((stats.matchedCheckins / stats.totalCheckins) * 100) : 0}%`}
-                tone="text-green-600"
+                tone="text-green-700"
               />
               <StatTile
-                label="Needs review"
+                label="Check-ins not linked"
                 value={stats.pendingCount}
-                tone={stats.pendingCount > 0 ? 'text-amber-600' : 'text-gray-400'}
+                tone={stats.pendingCount > 0 ? 'text-amber-700' : 'text-gray-600'}
+              />
+              <StatTile
+                label="Names not in records"
+                value={stats.unmatchedNames}
+                tone={stats.unmatchedNames > 0 ? 'text-amber-700' : 'text-gray-600'}
               />
             </div>
 
-            {/* Trend */}
-            <Card>
-              <CardHeader><CardTitle>Attendance trend</CardTitle></CardHeader>
-              <CardContent>
-                <div className="h-72">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <LineChart data={trendData} margin={{ top: 5, right: 10, left: -20, bottom: 5 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#eee" />
-                      <XAxis dataKey="name" fontSize={12} />
-                      <YAxis fontSize={12} allowDecimals={false} />
-                      <Tooltip />
-                      <Legend />
-                      <Line type="monotone" dataKey="Attendance" stroke="#8B1538" strokeWidth={2} dot={{ r: 3 }} />
-                      <Line type="monotone" dataKey="First-timers" stroke="#DC2626" strokeWidth={2} strokeDasharray="4 2" dot={{ r: 3 }} />
-                    </LineChart>
-                  </ResponsiveContainer>
-                </div>
-              </CardContent>
-            </Card>
+            {stats.pendingCount > 0 && (
+              <div className="px-3 py-2 bg-amber-50 text-amber-800 rounded-lg text-sm flex items-center justify-between gap-3 flex-wrap">
+                <span>
+                  {stats.pendingCount} check-ins under {stats.unmatchedNames} typed names not linked to a member.
+                  The export lists them as "Not in records".
+                </span>
+                {canMatch && (
+                  <Link to="/admin/attendance/matching">
+                    <Button variant="outline" size="sm" className="min-h-[44px] sm:min-h-0">Match names</Button>
+                  </Link>
+                )}
+              </div>
+            )}
 
-            <div className="grid md:grid-cols-2 gap-6">
+            <TrendHighlights points={stats.trend} />
+
+            <TrendSection points={stats.trend} />
+
+            <div className="grid md:grid-cols-2 gap-4">
               {/* By service */}
-              <Card>
+              <Card className="gap-3 py-4">
                 <CardHeader><CardTitle>By service</CardTitle></CardHeader>
                 <CardContent>
-                  <div className="h-64">
+                  <div className="h-56">
                     <ResponsiveContainer width="100%" height="100%">
                       <BarChart data={serviceData} margin={{ top: 5, right: 10, left: -20, bottom: 5 }}>
                         <CartesianGrid strokeDasharray="3 3" stroke="#eee" />
@@ -191,10 +305,10 @@ function AttendanceAnalytics() {
               </Card>
 
               {/* By satellite */}
-              <Card>
+              <Card className="gap-3 py-4">
                 <CardHeader><CardTitle>By satellite</CardTitle></CardHeader>
                 <CardContent>
-                  <div className="h-64">
+                  <div className="h-56">
                     <ResponsiveContainer width="100%" height="100%">
                       <BarChart data={satelliteData} margin={{ top: 5, right: 10, left: -20, bottom: 5 }}>
                         <CartesianGrid strokeDasharray="3 3" stroke="#eee" />
@@ -211,7 +325,7 @@ function AttendanceAnalytics() {
 
             {/* Top attendees */}
             {stats.topAttendees.length > 0 && (
-              <Card>
+              <Card className="gap-3 py-4">
                 <CardHeader><CardTitle>Most consistent attendees</CardTitle></CardHeader>
                 <CardContent>
                   <div className="grid gap-2">
@@ -229,7 +343,7 @@ function AttendanceAnalytics() {
                             {a.name}
                           </Link>
                         </div>
-                        <span className="text-sm text-gray-500">{a.count} services</span>
+                        <span className="text-sm text-gray-600">{a.count} services</span>
                       </div>
                     ))}
                   </div>

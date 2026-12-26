@@ -197,6 +197,14 @@ export function AttendanceManager({ embedded = false }: AttendanceManagerProps) 
           <Link to="/admin/attendance/analytics">
             <Button variant="outline">View analytics</Button>
           </Link>
+          <Link to="/admin/attendance/services">
+            <Button variant="outline">Services</Button>
+          </Link>
+          {canWrite && (
+            <Link to="/admin/attendance/matching">
+              <Button variant="outline">Match names</Button>
+            </Link>
+          )}
           <Link to="/admin/attendance/words">
             <Button variant="outline">Prophetic words</Button>
           </Link>

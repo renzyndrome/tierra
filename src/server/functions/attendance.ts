@@ -20,6 +20,7 @@ import {
   findEmailMatches,
   findSurnameCandidates,
   normalizeEmail,
+  normalizeName,
 } from '../../lib/nameMatch'
 import { churchToday, isSessionOverdue, acceptsQrCheckin, AUTO_CLOSE_AFTER_DAYS } from '../../lib/sessionSchedule'
 import {
@@ -40,7 +41,9 @@ import {
   buildMemberSuggestions,
 } from '../../lib/attendanceResolve'
 import { jevMatchProbabilities } from './_jevMatch'
-import { walkInStage, isFirstTimerCheckin } from '../../lib/firstTimer'
+import { walkInStage } from '../../lib/firstTimer'
+import { fetchAllPages } from '../../lib/fetchAllPages'
+import { learnedNameMember, learnedNameIsUnambiguous } from '../../lib/attendanceReport'
 import {
   MATCH_SIMILARITY_THRESHOLD,
   WALK_IN_SIMILAR_THRESHOLD,
@@ -114,6 +117,36 @@ async function fuzzyCandidates(
     return []
   }
   return (data ?? []) as MatchCandidate[]
+}
+
+// The member an informal typed name ("SJ") stands for, learned from links
+// staff made in the review queue: the same typed name, linked to exactly one
+// member, enough times. Null on any doubt or read error, so the check-in
+// falls back to the review queue.
+async function learnedMemberIdForName(
+  admin: ReturnType<typeof createServerAdminClient>,
+  rawName: string,
+): Promise<string | null> {
+  // Every staff link is read and compared by normalized name, so "Jose" and
+  // "José" linked to different members count as one ambiguous name.
+  const { rows, error } = await fetchAllPages<{ raw_name: string | null; member_id: string | null }>((from, to) =>
+    admin
+      .from('attendance_records')
+      .select('raw_name, member_id')
+      .eq('match_status', 'confirmed')
+      .not('member_id', 'is', null)
+      .not('raw_name', 'is', null)
+      .order('id')
+      .range(from, to) as unknown as PromiseLike<{
+      data: { raw_name: string | null; member_id: string | null }[] | null
+      error: unknown
+    }>,
+  )
+  if (error) {
+    console.error('Error reading learned names:', error)
+    return null
+  }
+  return learnedNameMember(rawName, rows)
 }
 
 // Attach satellite names so staff can tell apart members who share a name.
@@ -708,7 +741,17 @@ export const publicCheckIn = createServerFn({ method: 'POST' })
     const invitedBy = data.invitedBy?.trim() || null
 
     const directory = await loadDirectory(admin)
-    const matched = resolveMemberMatch(rawName, rawPhone, directory)
+    const nameMatched = resolveMemberMatch(rawName, rawPhone, directory)
+    // No confident name match: an informal name staff linked before ("SJ").
+    // Only when no other member fits the typed name; otherwise a person
+    // decides in the review queue. Archived members are not in the directory,
+    // so they never auto-link.
+    const learnedId = nameMatched ? null : await learnedMemberIdForName(admin, rawName)
+    const learned =
+      learnedId && learnedNameIsUnambiguous(rawName, learnedId, directory)
+        ? directory.find((m) => m.id === learnedId) ?? null
+        : null
+    const matched = nameMatched ?? learned
     // The typed email belongs to a different member than the name match: a
     // human decides (review queue) instead of auto-linking.
     const emailOwners = findEmailMatches(rawEmail, directory)
@@ -716,7 +759,7 @@ export const publicCheckIn = createServerFn({ method: 'POST' })
       matched !== null && emailOwners.length > 0 && !emailOwners.some((m) => m.id === matched.id)
 
     if (matched && !emailConflict) {
-      return withWord(await linkCheckIn(admin, {
+      const linked = await linkCheckIn(admin, {
         sessionId,
         memberId: matched.id,
         method: 'qr_guest',
@@ -725,8 +768,12 @@ export const publicCheckIn = createServerFn({ method: 'POST' })
         rawPhone,
         rawEmail,
         invitedBy,
-        displayName: matched.name,
-      }))
+        // A learned informal name never reveals the name on the member record.
+        displayName: nameMatched ? matched.name : rawName,
+      })
+      // A learned name whose member is already checked in may be another
+      // person: keep this check-in for the review queue instead of dropping it.
+      if (nameMatched || linked.status !== 'already_checked_in') return withWord(linked)
     }
 
     // No confident match -> pending for the admin queue.
@@ -1423,6 +1470,7 @@ interface AnalyticsRow {
   id: string
   session_id: string
   member_id: string | null
+  raw_name: string | null
   match_status: string
   checked_in_at: string
   checkin_method: string
@@ -1451,38 +1499,29 @@ export const getAttendanceStats = createServerFn({ method: 'GET' })
     const admin = createServerAdminClient()
 
     // Pull counted (non-ignored) records joined to session/service/satellite.
-    const { data: rowsRaw, error } = await admin
-      .from('attendance_records')
-      .select(
-        'id, session_id, member_id, match_status, checked_in_at, is_first_timer, session:service_sessions!attendance_records_session_id_fkey(session_date, satellite_id, service_type_id, service_type:service_types!service_sessions_service_type_id_fkey(name, slug), satellite:satellites!service_sessions_satellite_id_fkey(name))',
-      )
-      .neq('match_status', 'ignored')
+    // Paged: a plain select stops at 1000 rows and the totals would be short.
+    const { rows: rowsRaw, error } = await fetchAllPages<AnalyticsRow>((from, to) =>
+      admin
+        .from('attendance_records')
+        .select(
+          'id, session_id, member_id, raw_name, match_status, checked_in_at, is_first_timer, session:service_sessions!attendance_records_session_id_fkey(session_date, satellite_id, service_type_id, service_type:service_types!service_sessions_service_type_id_fkey(name, slug), satellite:satellites!service_sessions_satellite_id_fkey(name))',
+        )
+        .neq('match_status', 'ignored')
+        .order('id')
+        .range(from, to) as unknown as PromiseLike<{ data: AnalyticsRow[] | null; error: unknown }>,
+    )
     if (error) {
       console.error('Error fetching attendance stats:', error)
       throw new Error('Failed to fetch attendance stats')
     }
 
-    let rows = (rowsRaw ?? []) as unknown as AnalyticsRow[]
+    let rows = rowsRaw
 
     // Apply filters in JS (keeps the joined query simple and index-friendly).
     if (data.from) rows = rows.filter((r) => (r.session?.session_date ?? '') >= data.from!)
     if (data.to) rows = rows.filter((r) => (r.session?.session_date ?? '') <= data.to!)
     if (data.satelliteId) rows = rows.filter((r) => r.session?.satellite_id === data.satelliteId)
     if (data.serviceTypeId) rows = rows.filter((r) => r.session?.service_type_id === data.serviceTypeId)
-
-    // First-ever check-in per member (across all counted records, unfiltered)
-    // so first-timer detection is accurate regardless of the date window. Only
-    // used for check-ins with no recorded first-timer answer.
-    const firstSessionByMember = new Map<string, string>()
-    const allCounted = (rowsRaw ?? []) as unknown as AnalyticsRow[]
-    const sortedByTime = [...allCounted].sort((a, b) =>
-      a.checked_in_at < b.checked_in_at ? -1 : 1,
-    )
-    for (const r of sortedByTime) {
-      if (r.member_id && !firstSessionByMember.has(r.member_id)) {
-        firstSessionByMember.set(r.member_id, r.session_id)
-      }
-    }
 
     // Aggregations over the filtered rows.
     const byServiceMap = new Map<string, { service_name: string; count: number }>()
@@ -1493,6 +1532,7 @@ export const getAttendanceStats = createServerFn({ method: 'GET' })
     >()
     const memberCount = new Map<string, number>()
     const uniqueMembers = new Set<string>()
+    const unmatchedNames = new Set<string>()
     let matchedCheckins = 0
     let pendingCount = 0
 
@@ -1511,7 +1551,8 @@ export const getAttendanceStats = createServerFn({ method: 'GET' })
       sat.count += 1
       bySatelliteMap.set(satKey, sat)
 
-      const isFirstTimer = isFirstTimerCheckin(r, firstSessionByMember)
+      // Only the answer recorded at check-in counts, as in the Excel export.
+      const isFirstTimer = r.is_first_timer === true
       const tr =
         trendMap.get(r.session_id) ??
         {
@@ -1530,7 +1571,11 @@ export const getAttendanceStats = createServerFn({ method: 'GET' })
         memberCount.set(r.member_id, (memberCount.get(r.member_id) ?? 0) + 1)
         matchedCheckins += 1
       }
-      if (r.match_status === 'pending') pendingCount += 1
+      if (r.match_status === 'pending') {
+        pendingCount += 1
+        const key = normalizeName(r.raw_name)
+        if (key) unmatchedNames.add(key)
+      }
     }
 
     // Top attendees need member names.
@@ -1560,6 +1605,8 @@ export const getAttendanceStats = createServerFn({ method: 'GET' })
       totalCheckins: rows.length,
       matchedCheckins,
       pendingCount,
+      unmatchedNames: unmatchedNames.size,
+      servicesHeld: trendMap.size,
       uniqueMembers: uniqueMembers.size,
       byService: [...byServiceMap.entries()].map(([slug, v]) => ({
         service_slug: slug,
