@@ -8,6 +8,9 @@ import { useState, useEffect, useCallback } from 'react'
 import { useAuth } from '../../../components/AuthProvider'
 import { AdminRoute } from '../../../components/ProtectedRoute'
 import { ClaimQueue } from '../../../components/ClaimQueue'
+import { RegistrationQueue } from '../../../components/registrationReview/RegistrationQueue'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../../components/ui/tabs'
+import { getPendingRegistrationCount } from '../../../server/functions/memberRegistrationAdmin'
 import {
   getClaimQueue,
   confirmClaim,
@@ -18,7 +21,11 @@ import {
 import { CLAIM_STATUS_LABELS } from '../../../lib/constants'
 import type { ClaimQueueItem, ClaimStatus } from '../../../lib/types'
 
+type ClaimsTab = 'claims' | 'registrations'
+
 export const Route = createFileRoute('/admin/claims/')({
+  validateSearch: (search: Record<string, unknown>): { tab?: 'registrations' } =>
+    search.tab === 'registrations' ? { tab: 'registrations' } : {},
   component: () => (
     <AdminRoute requiredPermissions={['cell_groups.write']}>
       <AdminClaimsPage />
@@ -31,6 +38,17 @@ const STATUSES: ClaimStatus[] = ['pending', 'auto_linked', 'confirmed', 'new_mem
 function AdminClaimsPage() {
   const { session } = useAuth()
   const accessToken = session?.access_token
+  const { tab: searchTab } = Route.useSearch()
+  const [tab, setTab] = useState<ClaimsTab>(searchTab ?? 'claims')
+  const [pendingRegistrations, setPendingRegistrations] = useState<number | null>(null)
+
+  useEffect(() => {
+    if (!accessToken) return
+    // The tab works without the count.
+    getPendingRegistrationCount({ data: { accessToken } })
+      .then(setPendingRegistrations)
+      .catch((err) => console.error('Error loading registration count:', err))
+  }, [accessToken])
 
   const [status, setStatus] = useState<ClaimStatus>('pending')
   const [items, setItems] = useState<ClaimQueueItem[]>([])
@@ -78,7 +96,7 @@ function AdminClaimsPage() {
           <div>
             <h1 className="text-xl font-bold text-gray-900">Member sign-ups</h1>
             <p className="text-sm text-gray-500">
-              Member record claims from Quest Circle QR codes
+              {tab === 'claims' ? 'Member record claims from Quest Circle QR codes' : 'Registrations from check-in'}
             </p>
           </div>
           <Link to="/admin" search={{ tab: 'settings' }} className="text-sm text-[#8B1538] font-semibold hover:underline">
@@ -87,7 +105,20 @@ function AdminClaimsPage() {
         </div>
       </header>
 
-      <main className="max-w-5xl mx-auto px-4 py-6 space-y-5">
+      <main className="max-w-5xl mx-auto px-4 py-6">
+        <Tabs value={tab} onValueChange={(value) => setTab(value as ClaimsTab)}>
+          <TabsList>
+            <TabsTrigger value="claims">Claims</TabsTrigger>
+            <TabsTrigger value="registrations">
+              {pendingRegistrations ? `Registrations (${pendingRegistrations})` : 'Registrations'}
+            </TabsTrigger>
+          </TabsList>
+          <TabsContent value="registrations" className="pt-3">
+            {accessToken && (
+              <RegistrationQueue accessToken={accessToken} onPendingCount={setPendingRegistrations} />
+            )}
+          </TabsContent>
+          <TabsContent value="claims" className="pt-3 space-y-5">
         <div className="flex flex-wrap gap-2">
           {STATUSES.map((s) => (
             <button
@@ -147,6 +178,8 @@ function AdminClaimsPage() {
             }
           />
         )}
+          </TabsContent>
+        </Tabs>
       </main>
     </div>
   )

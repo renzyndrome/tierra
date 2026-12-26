@@ -1,0 +1,141 @@
+// Rules for member self-registration at check-in. Pure, so each is unit-testable.
+
+import { z } from 'zod'
+import { CLAIM_SHOW_THRESHOLD, scoreClaimCandidate, type ClaimCandidateMember } from './memberClaim'
+import { AUTO_MATCH_CONFIDENCE, nameMatchConfidence, normalizeEmail, normalizePhone } from './nameMatch'
+import type { RegistrationStatus } from './registrationTypes'
+
+export const REGISTRATIONS_PER_DAY = 3
+
+/** What a phone is to the server, as the check-in page sees it. */
+export type PhoneState = 'new' | 'pending' | 'linked' | 'revoked' | 'unavailable'
+
+const EARLIEST_YEAR = 1900
+
+const blankToUndefined = (v: unknown) => (typeof v === 'string' && v.trim() === '' ? undefined : v)
+
+const wholeNumber = (min: number, max: number, message: string) =>
+  z.preprocess(blankToUndefined, z.coerce.number({ message }).int(message).min(min, message).max(max, message))
+
+const optionalYear = (message: string) =>
+  z.preprocess(
+    blankToUndefined,
+    z.coerce
+      .number({ message })
+      .int(message)
+      .min(EARLIEST_YEAR, message)
+      .refine((y) => y <= new Date().getFullYear(), message)
+      .optional(),
+  ).transform((v) => v ?? null)
+
+const requiredName = (message: string) => z.string({ message }).trim().min(1, message).max(60, message)
+
+export const registrationSchema = z
+  .object({
+    firstName: requiredName('First name required.'),
+    lastName: requiredName('Last name required.'),
+    birthdayMonth: wholeNumber(1, 12, 'Birth month required.'),
+    birthdayDay: wholeNumber(1, 31, 'Birth day required.'),
+    birthYear: optionalYear('Birth year invalid.'),
+    phone: z
+      .string({ message: 'Mobile number required.' })
+      .trim()
+      .max(20, 'Mobile number invalid.')
+      .refine((v) => /^\+?[\d\s()-]+$/.test(v) && v.replace(/\D/g, '').length >= 10, 'Mobile number invalid.'),
+    email: z.string({ message: 'Email address required.' }).trim().max(254, 'Email address invalid.').pipe(
+      z.email('Email address invalid.'),
+    ),
+    satelliteId: z.string({ message: 'Satellite required.' }).uuid('Satellite required.'),
+    cellGroupId: z
+      .preprocess(blankToUndefined, z.string().uuid('Quest Circle invalid.').nullish())
+      .transform((v) => v ?? null),
+    disciplerName: z
+      .string()
+      .trim()
+      .max(100, 'Discipler name too long.')
+      .nullish()
+      .transform((v) => v || null),
+    ministryIds: z.array(z.string().uuid()).max(30).default([]),
+    yearJoined: optionalYear('Year joined invalid.'),
+  })
+  .superRefine((v, ctx) => {
+    // 2000 is a leap year, so 29 February passes.
+    if (v.birthdayDay > new Date(2000, v.birthdayMonth, 0).getDate()) {
+      ctx.addIssue({ code: 'custom', path: ['birthdayDay'], message: 'Birth day invalid.' })
+    }
+  })
+
+export type RegistrationInput = z.input<typeof registrationSchema>
+export type Registration = z.output<typeof registrationSchema>
+
+export interface RegistrationMember extends ClaimCandidateMember {
+  is_archived: boolean | null
+}
+
+const fullName = (r: Pick<Registration, 'firstName' | 'lastName'>) => `${r.firstName} ${r.lastName}`
+
+export function sameMonthDay(birthday: string | null, month: number, day: number): boolean {
+  if (!birthday) return false
+  return Number(birthday.slice(5, 7)) === month && Number(birthday.slice(8, 10)) === day
+}
+
+/** A confident name plus at least one proof equal to the record. */
+export function passesAutoLink(r: Registration, member: RegistrationMember): boolean {
+  if (nameMatchConfidence(fullName(r), member.name) < AUTO_MATCH_CONFIDENCE) return false
+  const phone = normalizePhone(r.phone)
+  const email = normalizeEmail(r.email)
+  return (
+    sameMonthDay(member.birthday, r.birthdayMonth, r.birthdayDay) ||
+    (phone !== null && normalizePhone(member.phone) === phone) ||
+    (email !== null && normalizeEmail(member.email) === email)
+  )
+}
+
+/** The only record that passes, when it is not archived. */
+export function pickAutoLink<M extends RegistrationMember>(r: Registration, members: readonly M[]): M | null {
+  const passing = members.filter((m) => passesAutoLink(r, m))
+  return passing.length === 1 && !passing[0].is_archived ? passing[0] : null
+}
+
+/** Best claim score among un-archived records, null when none is worth showing. */
+export function topRegistrationScore(
+  r: Registration,
+  members: readonly RegistrationMember[],
+  trigramSim?: ReadonlyMap<string, number>,
+): number | null {
+  const ctx = { groupMemberIds: new Set<string>(), linkedMemberIds: new Set<string>(), trigramSim }
+  const scores = members
+    .filter((m) => !m.is_archived)
+    .map((m) => {
+      // The birth year is optional here, so month and day decide the bonus.
+      const birthday = sameMonthDay(m.birthday, r.birthdayMonth, r.birthdayDay) ? m.birthday : null
+      return scoreClaimCandidate({ name: fullName(r), email: r.email, phone: r.phone, birthday }, m, ctx).score
+    })
+    .filter((score) => score >= CLAIM_SHOW_THRESHOLD)
+  return scores.length > 0 ? Math.max(...scores) : null
+}
+
+/** Why a phone may not submit another registration, or null. */
+export function registrationLimitError(
+  earlier: readonly { status: RegistrationStatus; created_at: string }[],
+  now: Date = new Date(),
+): string | null {
+  if (earlier.some((r) => r.status === 'pending')) return 'Registration under review.'
+  const since = now.getTime() - 24 * 60 * 60_000
+  const today = earlier.filter((r) => Date.parse(r.created_at) > since)
+  return today.length >= REGISTRATIONS_PER_DAY ? 'Daily limit reached. Retry tomorrow.' : null
+}
+
+/** The first-timer columns of a typed QR check-in. */
+export function checkInAnswers(firstTimer: boolean | undefined, invitedBy: string | null | undefined) {
+  const ticked = firstTimer === true
+  return { is_first_timer: ticked, invited_by: ticked ? invitedBy?.trim() || null : null }
+}
+
+export function showSetupCard(phone: PhoneState, firstTimer: boolean): boolean {
+  return phone === 'new' && !firstTimer
+}
+
+export function firstNameOf(member: { first_name: string | null; name: string }): string {
+  return member.first_name?.trim() || member.name.trim().split(/\s+/)[0]
+}

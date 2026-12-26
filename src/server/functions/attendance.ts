@@ -51,6 +51,8 @@ import {
   MAX_MATCH_CANDIDATES,
   SUGGEST_BELOW_SEARCH_HITS,
 } from '../../lib/constants'
+import { checkInAnswers } from '../../lib/registration'
+import { memberFirstName, touchDevice } from './memberRegistration'
 import type {
   ServiceType,
   ServiceSession,
@@ -706,6 +708,11 @@ const publicCheckInSchema = z.object({
   email: optionalEmail,
   invitedBy: z.string().max(100).optional().nullable(),
   accessToken: z.string().optional().nullable(),
+  // The key this phone keeps; only its hash is stored.
+  deviceKey: z.string().max(100).optional().nullable(),
+  firstTimer: z.boolean().optional(),
+  // Check in the member this phone is linked to, with no typed details.
+  oneTap: z.boolean().optional(),
 })
 
 // Public: record a check-in for an open session, running the matching engine.
@@ -743,6 +750,25 @@ export const publicCheckIn = createServerFn({ method: 'POST' })
       }
     }
 
+    // Remembered phone: the member comes from the device row, never the client.
+    if (data.oneTap) {
+      const device = await touchDevice(admin, data.deviceKey)
+      const firstName = device?.member_id ? await memberFirstName(admin, device.member_id) : null
+      if (!device?.member_id || !firstName) throw new Error('Phone not recognised. Reload the page.')
+      const own = await linkCheckIn(admin, {
+        sessionId,
+        memberId: device.member_id,
+        method: 'qr_self',
+        matchStatus: 'auto_matched',
+        rawName: null,
+        rawPhone: null,
+        displayName: firstName,
+        isFirstTimer: false,
+        deviceId: device.id,
+      })
+      return withWord({ ...own, matched: false, recordId: '' })
+    }
+
     // Self check-in: a logged-in user with a linked member profile.
     let selfMemberId: string | null = null
     if (data.accessToken) {
@@ -768,6 +794,8 @@ export const publicCheckIn = createServerFn({ method: 'POST' })
         matchStatus: 'auto_matched',
         rawName: null,
         rawPhone: null,
+        isFirstTimer: false,
+        deviceId: (await touchDevice(admin, data.deviceKey))?.id,
       })
       return withWord({ ...own, recordId: '' })
     }
@@ -777,7 +805,8 @@ export const publicCheckIn = createServerFn({ method: 'POST' })
     if (rawName.length < 2) throw new Error('Please enter your name.')
     const rawPhone = data.phone?.trim() || null
     const rawEmail = normalizeEmail(data.email)
-    const invitedBy = data.invitedBy?.trim() || null
+    const { is_first_timer: isFirstTimer, invited_by: invitedBy } = checkInAnswers(data.firstTimer, data.invitedBy)
+    const deviceId = (await touchDevice(admin, data.deviceKey))?.id
 
     const directory = await loadDirectory(admin)
     const nameMatched = resolveMemberMatch(rawName, rawPhone, directory)
@@ -807,6 +836,8 @@ export const publicCheckIn = createServerFn({ method: 'POST' })
         rawPhone,
         rawEmail,
         invitedBy,
+        isFirstTimer,
+        deviceId,
         // Skips the member-record name lookup: a guest only sees the typed name.
         displayName: rawName,
       })
@@ -849,6 +880,8 @@ export const publicCheckIn = createServerFn({ method: 'POST' })
         invited_by: invitedBy,
         checkin_method: 'qr_guest',
         match_status: 'pending',
+        is_first_timer: isFirstTimer,
+        ...(deviceId ? { device_id: deviceId } : {}),
       })
       .select('id')
       .single()
@@ -879,8 +912,10 @@ async function linkCheckIn(
     invitedBy?: string | null
     matchedBy?: string | null
     displayName?: string | null
-    // Staff answer from a manual check-in; left out (null) on QR check-ins.
+    // The first-timer answer; left out stores null.
     isFirstTimer?: boolean
+    // The phone that made a QR check-in.
+    deviceId?: string
   },
 ): Promise<CheckinResult> {
   const { data: record, error } = await admin
@@ -896,6 +931,7 @@ async function linkCheckIn(
       match_status: args.matchStatus,
       matched_by: args.matchedBy ?? null,
       ...(args.isFirstTimer === undefined ? {} : { is_first_timer: args.isFirstTimer }),
+      ...(args.deviceId ? { device_id: args.deviceId } : {}),
     })
     .select('id')
     .single()

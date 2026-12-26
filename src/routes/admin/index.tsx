@@ -10,6 +10,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../..
 import { Button } from '../../components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/ui/tabs'
 import { AttendanceManager } from '../../components/AttendanceManager'
+import { RegistrationsLink } from '../../components/registrationReview/RegistrationsLink'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../../components/ui/dialog'
 import { Input } from '../../components/ui/input'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table'
@@ -2258,6 +2259,13 @@ function AdminDashboard() {
 
           {/* Members Tab */}
           <TabsContent value="members">
+            {canReadMembers && (
+              <div className="mb-3 flex justify-end">
+                <Link to="/admin/members/data-check">
+                  <Button variant="outline" size="sm">Data check</Button>
+                </Link>
+              </div>
+            )}
             <LoadGate state={loadState} groups={['members', 'satellites', 'cellGroups']} onRetry={retryLoad}>
             <MembersTabContent
               members={members}
@@ -2862,6 +2870,13 @@ function AdminDashboard() {
 
           {/* Attendance Tab */}
           <TabsContent value="attendance">
+            {can('registration.read') === true && (
+              <div className="mb-3 flex justify-end">
+                <Link to="/admin/attendance/follow-up">
+                  <Button variant="outline" size="sm">Follow-up</Button>
+                </Link>
+              </div>
+            )}
             <AttendanceManager embedded />
           </TabsContent>
 
@@ -2886,6 +2901,7 @@ function AdminDashboard() {
                         <Link to="/admin/claims">
                           <Button variant="outline">Member Sign-ups</Button>
                         </Link>
+                        <RegistrationsLink />
                       </div>
                       <p className="mt-3 text-xs text-gray-500">
                         Private per-user finance PIN, set on first Finances visit.

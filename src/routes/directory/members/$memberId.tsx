@@ -9,6 +9,8 @@ import { AGAPAY_ENROLL_FAILED_RETRY_ON_EDIT, enrollFailedAfter } from '../../../
 import { getAllCellGroups } from '../../../server/functions/cellGroups'
 import { MemberAttendanceSection } from '../../../components/MemberAttendanceSection'
 import { TeamBadge } from '../../../components/CellGroupCard'
+import { RememberedPhones } from '../../../components/registrationReview/RememberedPhones'
+import { usePermissionCheck } from '../../../lib/useLivePermission'
 import { useAuth } from '../../../components/AuthProvider'
 import { useToast } from '../../../components/ui/toast'
 import { getPlaceholderAvatar, uploadMemberPhoto } from '../../../lib/storage'
@@ -234,6 +236,7 @@ function MemberProfilePage() {
   const { memberId } = Route.useParams()
   const { session } = useAuth()
   const toast = useToast()
+  const can = usePermissionCheck()
   const accessToken = session?.access_token ?? ''
   const [member, setMember] = useState<any>(null)
   const [memberLoading, setMemberLoading] = useState(true)
@@ -692,6 +695,10 @@ function MemberProfilePage() {
 
             {/* Service Attendance (staff-only; renders nothing without registration.read) */}
             <MemberAttendanceSection memberId={member.id} />
+
+            {can('members.write') === true && (
+              <RememberedPhones accessToken={accessToken} memberId={member.id} />
+            )}
 
             {/* Spiritual Profile */}
             {hasSpiritualProfile && (
