@@ -7,7 +7,7 @@
 // Flow: leader enables their circle's sign-up link -> disciple scans the QR and
 // submits name/email/phone/birthday -> we create the auth account and email a
 // confirmation link -> the submission is scored against the directory
-// (src/lib/memberClaim.ts) -> exactly one candidate >= 0.9 auto-links, anything
+// (src/lib/memberClaim.ts) -> only an email match auto-links, anything
 // else queues for the circle's leader (or an admin) to decide.
 //
 // AUTHORIZATION
@@ -26,7 +26,13 @@ import { z } from 'zod'
 import { randomBytes } from 'node:crypto'
 import { createServerAdminClient } from '../../lib/supabase'
 import { readCountedRows } from '../../lib/financeLedger'
-import { getCaller, getCallerMemberId, getPermissionMatrix } from './_authGuard'
+import {
+  callerHasPermission,
+  getCaller,
+  getCallerMemberId,
+  getPermissionMatrix,
+  type CallerContext,
+} from './_authGuard'
 import { permissionMatches, permissionsForRole } from '../../lib/auth'
 import { createInvitedAuthUser, findAuthUserByEmail, resendConfirmLink } from '../authInvite'
 import { enrollInAgapayIfEligible } from '../agapayEnroll'
@@ -40,6 +46,14 @@ import {
   type ClaimSubmission,
   type ScoredClaimCandidate,
 } from '../../lib/memberClaim'
+import {
+  claimLinkToRemove,
+  isClaimPending,
+  isLookupFailure,
+  leaderMayConfirm,
+  needsCirclePlacement,
+} from '../../lib/claimRules'
+import { candidateForViewer, type ClaimViewerAccess } from '../../lib/claimView'
 import {
   MATCH_SIMILARITY_THRESHOLD,
   CLAIM_RATE_LIMIT,
@@ -70,24 +84,32 @@ interface SignupTarget {
 }
 
 /**
- * Resolve a public signup token to its circle. Returns null (never throws) when
- * the token is unknown, the link is disabled, or the circle is inactive — the
- * public route shows one generic "link not active" screen for all three so a
- * token cannot be probed for validity.
+ * Resolve a public signup token to its circle. Returns null when the token is
+ * unknown, the link is disabled, or the circle is inactive — the public route
+ * shows one generic "link not active" screen for all three so a token cannot be
+ * probed for validity. Throws on a failed read, which is not an inactive link.
  */
 async function resolveSignupToken(admin: AdminClient, token: string): Promise<SignupTarget | null> {
-  const { data: link } = await admin
+  const { data: link, error: linkError } = await admin
     .from('cell_group_signup_links')
     .select('cell_group_id, enabled')
     .eq('token', token)
     .maybeSingle()
+  if (isLookupFailure(linkError)) {
+    console.error('Error loading sign-up link:', linkError)
+    throw new Error('Sign-up page failed to load. Retry.')
+  }
   if (!link || !link.enabled) return null
 
-  const { data: group } = await admin
+  const { data: group, error: groupError } = await admin
     .from('cell_groups')
     .select('id, name, is_active, satellite_id, satellite:satellites!cell_groups_satellite_id_fkey(name)')
     .eq('id', link.cell_group_id)
     .maybeSingle()
+  if (isLookupFailure(groupError)) {
+    console.error('Error loading sign-up circle:', groupError)
+    throw new Error('Sign-up page failed to load. Retry.')
+  }
   if (!group || group.is_active === false) return null
 
   const row = group as unknown as {
@@ -214,6 +236,7 @@ async function scoreSubmission(
 async function decorateCandidates(
   admin: AdminClient,
   candidates: readonly ScoredClaimCandidate[],
+  access: ClaimViewerAccess,
 ): Promise<ClaimCandidateView[]> {
   if (candidates.length === 0) return []
   const ids = candidates.map((c) => c.member.id)
@@ -222,13 +245,15 @@ async function decorateCandidates(
   ]
 
   const [txRes, satRes] = await Promise.all([
-    readCountedRows<{ member_id: string; amount: number | string }>(() =>
-      admin
-        .from('financial_transactions')
-        .select('member_id, amount')
-        .eq('transaction_type', 'income')
-        .in('member_id', ids),
-    ),
+    access.giving
+      ? readCountedRows<{ member_id: string; amount: number | string }>(() =>
+          admin
+            .from('financial_transactions')
+            .select('member_id, amount')
+            .eq('transaction_type', 'income')
+            .in('member_id', ids),
+        )
+      : Promise.resolve({ error: null, rows: [] as { member_id: string; amount: number | string }[] }),
     satelliteIds.length
       ? admin.from('satellites').select('id, name').in('id', satelliteIds)
       : Promise.resolve({ data: [] as { id: string; name: string }[] }),
@@ -243,7 +268,7 @@ async function decorateCandidates(
     ((satRes.data ?? []) as unknown as { id: string; name: string }[]).map((s) => [s.id, s.name]),
   )
 
-  return candidates.map((c) => ({
+  return candidates.map((c) => candidateForViewer({
     id: c.member.id,
     name: c.member.name,
     email: c.member.email,
@@ -253,13 +278,14 @@ async function decorateCandidates(
     reasons: c.reasons,
     giving_total: givingByMember.get(c.member.id) ?? 0,
     already_linked: c.alreadyLinked,
-  }))
+  }, access))
 }
 
 interface ApproverContext {
   userId: string
   /** True when the caller may act on ANY circle's claims. */
   global: boolean
+  caller: CallerContext
 }
 
 /**
@@ -276,12 +302,12 @@ async function requireGroupApprover(
   const caller = await getCaller(accessToken)
   const admin = createServerAdminClient()
 
-  if (caller.role === 'admin') return { userId: caller.userId, global: true }
+  if (caller.role === 'admin') return { userId: caller.userId, global: true, caller }
 
   const matrix = await getPermissionMatrix(admin)
   const granted = permissionsForRole(caller.role as UserRole, matrix)
   if (permissionMatches(granted, 'cell_groups.write')) {
-    return { userId: caller.userId, global: true }
+    return { userId: caller.userId, global: true, caller }
   }
 
   if (!cellGroupId) {
@@ -305,7 +331,7 @@ async function requireGroupApprover(
     throw new Error('Not the leader of this circle.')
   }
 
-  return { userId: caller.userId, global: false }
+  return { userId: caller.userId, global: false, caller }
 }
 
 /** Load a claim row or throw a user-facing error. */
@@ -331,6 +357,50 @@ async function assertMemberUnlinked(admin: AdminClient, memberId: string, userId
     .neq('id', userId)
   if (others && others.length > 0) {
     throw new Error('Member record already linked to another account.')
+  }
+}
+
+const CLAIM_NOT_PENDING = 'Request already resolved. Reload the page.'
+
+/**
+ * Record the chosen member on a pending claim before the account link is
+ * written, so a rejection can tell which link the claim made.
+ */
+async function recordClaimMember(admin: AdminClient, claimId: string, memberId: string) {
+  const { error } = await admin
+    .from('member_claim_requests')
+    .update({ matched_member_id: memberId })
+    .eq('id', claimId)
+    .eq('status', 'pending')
+  if (error) {
+    console.error('Error recording claim member:', error)
+    throw new Error('Request update failed.')
+  }
+}
+
+/** Remove the account link made by this claim, if one is in place. */
+async function removeClaimLink(admin: AdminClient, claim: MemberClaimRequest) {
+  const { data, error } = await admin
+    .from('user_profiles')
+    .select('member_id')
+    .eq('id', claim.user_id)
+    .maybeSingle()
+  if (error) {
+    console.error('Error reading claim account link:', error)
+    throw new Error('Account unlink failed.')
+  }
+  const accountMemberId = (data as unknown as { member_id: string | null } | null)?.member_id ?? null
+  const linked = claimLinkToRemove(claim.matched_member_id, accountMemberId)
+  if (!linked) return
+
+  const { error: unlinkErr } = await admin
+    .from('user_profiles')
+    .update({ member_id: null })
+    .eq('id', claim.user_id)
+    .eq('member_id', linked)
+  if (unlinkErr) {
+    console.error('Error unlinking claim account:', unlinkErr)
+    throw new Error('Account unlink failed.')
   }
 }
 
@@ -770,6 +840,11 @@ export const getClaimQueue = createServerFn({ method: 'POST' })
       ((memberRes.data ?? []) as unknown as { id: string; name: string }[]).map((m) => [m.id, m.name]),
     )
 
+    const access: ClaimViewerAccess = {
+      giving: await callerHasPermission(approver.caller, 'finances.read'),
+      contacts: await callerHasPermission(approver.caller, 'members.read'),
+    }
+
     const items: ClaimQueueItem[] = []
     for (const claim of claims) {
       // Only unresolved claims need candidate suggestions.
@@ -785,7 +860,7 @@ export const getClaimQueue = createServerFn({ method: 'POST' })
           },
           claim.cell_group_id,
         )
-        candidates = await decorateCandidates(admin, resolution.candidates)
+        candidates = await decorateCandidates(admin, resolution.candidates, access)
       }
       items.push({
         claim,
@@ -821,6 +896,23 @@ export const confirmClaim = createServerFn({ method: 'POST' })
     const admin = createServerAdminClient()
     const claim = await loadClaim(admin, data.claimId)
     const approver = await requireGroupApprover(data.accessToken, claim.cell_group_id)
+    if (!isClaimPending(claim.status)) throw new Error(CLAIM_NOT_PENDING)
+
+    if (!approver.global) {
+      const { candidates } = await scoreSubmission(
+        admin,
+        {
+          name: claim.submitted_name,
+          email: claim.submitted_email,
+          phone: claim.submitted_phone,
+          birthday: claim.submitted_birthday,
+        },
+        claim.cell_group_id,
+      )
+      if (!leaderMayConfirm(candidates, data.memberId)) {
+        throw new Error('Record outside this circle. Admin review required.')
+      }
+    }
 
     const { data: member } = await admin
       .from('members')
@@ -830,6 +922,7 @@ export const confirmClaim = createServerFn({ method: 'POST' })
     if (!member) throw new Error('Member record not found.')
 
     await assertMemberUnlinked(admin, data.memberId, claim.user_id)
+    await recordClaimMember(admin, data.claimId, data.memberId)
 
     const { error: linkErr } = await admin
       .from('user_profiles')
@@ -889,6 +982,7 @@ export const createMemberFromClaim = createServerFn({ method: 'POST' })
     const admin = createServerAdminClient()
     const claim = await loadClaim(admin, data.claimId)
     const approver = await requireGroupApprover(data.accessToken, claim.cell_group_id)
+    if (!isClaimPending(claim.status)) throw new Error(CLAIM_NOT_PENDING)
 
     let satelliteId = data.satelliteId ?? null
     if (!satelliteId && claim.cell_group_id) {
@@ -928,6 +1022,7 @@ export const createMemberFromClaim = createServerFn({ method: 'POST' })
     }
 
     const memberId = member.id as string
+    await recordClaimMember(admin, data.claimId, memberId)
 
     const { error: linkErr } = await admin
       .from('user_profiles')
@@ -981,11 +1076,15 @@ export const rejectClaim = createServerFn({ method: 'POST' })
     const admin = createServerAdminClient()
     const claim = await loadClaim(admin, data.claimId)
     const approver = await requireGroupApprover(data.accessToken, claim.cell_group_id)
+    if (!isClaimPending(claim.status)) throw new Error(CLAIM_NOT_PENDING)
+
+    await removeClaimLink(admin, claim)
 
     const { error } = await admin
       .from('member_claim_requests')
       .update({
         status: 'rejected',
+        matched_member_id: null,
         note: data.note ?? null,
         resolved_by: approver.userId,
         resolved_at: new Date().toISOString(),
@@ -1037,6 +1136,112 @@ export const undoClaimLink = createServerFn({ method: 'POST' })
       throw new Error('Account unlinked. Request status reset failed.')
     }
     return { success: true }
+  })
+
+// ============================================
+// LINKED SIGN-UPS NOT YET IN THE CIRCLE
+// ============================================
+
+export interface UnplacedSignup {
+  claimId: string
+  memberName: string
+  submittedAt: string
+}
+
+/**
+ * Auto-linked sign-ups from one circle's link whose member is not in the circle
+ * yet. Sign-up never places anyone, so the leader adds them from this list.
+ */
+export const getUnplacedSignups = createServerFn({ method: 'POST' })
+  .inputValidator((input: { accessToken: string; cellGroupId: string }) =>
+    z.object({ accessToken: z.string(), cellGroupId: z.string().uuid() }).parse(input),
+  )
+  .handler(async ({ data }): Promise<UnplacedSignup[]> => {
+    await requireGroupApprover(data.accessToken, data.cellGroupId)
+    const admin = createServerAdminClient()
+    const failed = (error: unknown) => {
+      console.error('Error loading linked sign-ups:', error)
+      return new Error('Linked sign-ups failed to load.')
+    }
+
+    const { data: rows, error } = await admin
+      .from('member_claim_requests')
+      .select('*')
+      .eq('cell_group_id', data.cellGroupId)
+      .eq('status', 'auto_linked')
+      .order('created_at', { ascending: true })
+    if (error) throw failed(error)
+
+    const claims = (rows ?? []) as unknown as MemberClaimRequest[]
+    const memberIds = claims.map((c) => c.matched_member_id).filter((v): v is string => Boolean(v))
+    if (memberIds.length === 0) return []
+
+    const [groupRes, membershipRes, memberRes, profileRes] = await Promise.all([
+      admin.from('cell_groups').select('leader_id, co_leader_id').eq('id', data.cellGroupId).maybeSingle(),
+      admin
+        .from('member_cell_groups')
+        .select('member_id, is_active, left_at')
+        .eq('cell_group_id', data.cellGroupId)
+        .in('member_id', memberIds),
+      admin.from('members').select('id, name').in('id', memberIds).eq('is_archived', false),
+      admin.from('user_profiles').select('id, member_id').in('member_id', memberIds),
+    ])
+    const readErr = groupRes.error ?? membershipRes.error ?? memberRes.error ?? profileRes.error
+    if (readErr) throw failed(readErr)
+
+    const circle = groupRes.data as unknown as { leader_id: string | null; co_leader_id: string | null } | null
+    const memberships = new Map(
+      ((membershipRes.data ?? []) as unknown as {
+        member_id: string
+        is_active: boolean | null
+        left_at: string | null
+      }[]).map((r) => [r.member_id, r]),
+    )
+    const names = new Map(
+      ((memberRes.data ?? []) as unknown as { id: string; name: string }[]).map((m) => [m.id, m.name]),
+    )
+    const accountMember = new Map(
+      ((profileRes.data ?? []) as unknown as { id: string; member_id: string }[]).map((p) => [p.id, p.member_id]),
+    )
+
+    return claims.flatMap((c) => {
+      const memberId = c.matched_member_id
+      if (!memberId || accountMember.get(c.user_id) !== memberId) return []
+      const memberName = names.get(memberId)
+      if (!memberName || leadsCircle(memberId, circle)) return []
+      if (!needsCirclePlacement(memberships.get(memberId) ?? null, c.created_at)) return []
+      return [{ claimId: c.id, memberName, submittedAt: c.created_at }]
+    })
+  })
+
+/**
+ * Add an auto-linked sign-up to the circle of its sign-up link. The member and
+ * circle come from the claim, never from the caller.
+ */
+export const addSignupToCircle = createServerFn({ method: 'POST' })
+  .inputValidator((input: { accessToken: string; claimId: string }) =>
+    z.object({ accessToken: z.string(), claimId: z.string().uuid() }).parse(input),
+  )
+  .handler(async ({ data }): Promise<{ success: boolean; circleNote: string | null }> => {
+    const admin = createServerAdminClient()
+    const claim = await loadClaim(admin, data.claimId)
+    const approver = await requireGroupApprover(data.accessToken, claim.cell_group_id)
+    const memberId = claim.matched_member_id
+    if (claim.status !== 'auto_linked' || !claim.cell_group_id || !memberId) {
+      throw new Error(CLAIM_NOT_PENDING)
+    }
+
+    const { data: profile } = await admin
+      .from('user_profiles')
+      .select('member_id')
+      .eq('id', claim.user_id)
+      .maybeSingle()
+    if ((profile as unknown as { member_id: string | null } | null)?.member_id !== memberId) {
+      throw new Error('Account no longer linked. Reload the page.')
+    }
+
+    const circleNote = await placeClaimInCircle(admin, memberId, claim.cell_group_id, approver.userId)
+    return { success: true, circleNote }
   })
 
 // ============================================

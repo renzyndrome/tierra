@@ -10,7 +10,6 @@ import {
   resolveClaim,
   topScore,
   claimReasonLabel,
-  CLAIM_AUTO_THRESHOLD,
   CLAIM_SHOW_THRESHOLD,
   CLAIM_MAX_CANDIDATES,
   type ClaimCandidateMember,
@@ -48,7 +47,7 @@ describe('scoreClaimCandidate', () => {
     const m = member({ id: 'm1', name: 'Maria Dela Cruz', email: 'maria@example.com' })
     const { score, reasons } = scoreClaimCandidate(submission(), m, ctx())
     expect(score).toBeCloseTo(0.95, 5)
-    expect(score).toBeGreaterThanOrEqual(CLAIM_AUTO_THRESHOLD)
+    expect(score).toBeGreaterThanOrEqual(0.9)
     expect(reasons).toContain('exact_email')
   })
 
@@ -63,7 +62,7 @@ describe('scoreClaimCandidate', () => {
     const m = member({ id: 'm1', name: 'Maria Santos' })
     const { score, reasons } = scoreClaimCandidate(submission(), m, ctx())
     expect(score).toBeCloseTo(0.85, 5)
-    expect(score).toBeLessThan(CLAIM_AUTO_THRESHOLD)
+    expect(score).toBeLessThan(0.9)
     expect(reasons).toContain('name_strong')
   })
 
@@ -75,7 +74,7 @@ describe('scoreClaimCandidate', () => {
       ctx({ groupMemberIds: new Set(['m1']) }),
     )
     expect(score).toBeCloseTo(0.97, 5)
-    expect(score).toBeGreaterThanOrEqual(CLAIM_AUTO_THRESHOLD)
+    expect(score).toBeGreaterThanOrEqual(0.9)
     expect(reasons).toContain('in_group')
   })
 
@@ -106,7 +105,7 @@ describe('scoreClaimCandidate', () => {
     const m = member({ id: 'm1', name: 'Maria Angela Santos' })
     const { score, reasons } = scoreClaimCandidate(submission(), m, ctx())
     expect(score).toBeCloseTo(0.765, 3)
-    expect(score).toBeLessThan(CLAIM_AUTO_THRESHOLD)
+    expect(score).toBeLessThan(0.9)
     expect(reasons).toContain('name_strong')
   })
 
@@ -115,7 +114,7 @@ describe('scoreClaimCandidate', () => {
     const { score, reasons } = scoreClaimCandidate(submission({ name: 'Maria' }), m, ctx())
     // Dice over token sets: 2*1/(1+2) = 0.667 -> 0.567
     expect(score).toBeCloseTo(0.567, 2)
-    expect(score).toBeLessThan(CLAIM_AUTO_THRESHOLD)
+    expect(score).toBeLessThan(0.9)
     expect(reasons).toContain('name_partial')
   })
 
@@ -126,7 +125,7 @@ describe('scoreClaimCandidate', () => {
       m,
       ctx({ groupMemberIds: new Set(['m1']) }),
     )
-    expect(score).toBeLessThan(CLAIM_AUTO_THRESHOLD)
+    expect(score).toBeLessThan(0.9)
   })
 
   it('uses trigram similarity when it beats the token score (typos)', () => {
@@ -179,10 +178,17 @@ describe('resolveClaim', () => {
     member({ id: 'm3', name: 'Maria Lopez' }),
   ]
 
-  it('auto-links when exactly one candidate clears the threshold', () => {
+  it('never auto-links on name and circle membership alone', () => {
     const res = resolveClaim(submission(), directory, ctx({ groupMemberIds: new Set(['m1']) }))
-    expect(res.decision).toBe('auto')
-    expect(res.autoMember?.id).toBe('m1')
+    expect(res.decision).toBe('pending')
+    expect(res.autoMember).toBeNull()
+    expect(res.candidates[0].member.id).toBe('m1')
+  })
+
+  it('never auto-links when the record email differs', () => {
+    const dir = [member({ id: 'm1', name: 'Maria Santos', email: 'other@example.com', phone: '09171234567' })]
+    const res = resolveClaim(submission({ phone: '09171234567' }), dir, ctx({ groupMemberIds: new Set(['m1']) }))
+    expect(res.decision).toBe('pending')
   })
 
   it('stays pending when a strong name has no corroboration', () => {
