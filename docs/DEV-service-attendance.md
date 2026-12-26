@@ -165,6 +165,50 @@ the data model, and the rules that are easy to break.
 - **Font**: Source Serif 4 Variable (a plain book serif) is imported in
   `styles.css` via `@fontsource`. The woff2 files download only when used.
 
+## Reports and name matching
+
+- `src/lib/attendanceReport.ts` (pure, tested in `src/tests/lib/attendanceReport.test.ts`):
+  `groupPendingNames`, `suggestMembersForName`, `learnedNameLinks` / `learnedNameMember`,
+  `buildAttendanceSheets`.
+- `src/server/functions/attendanceReports.ts`: `getAttendanceExport` (`registration.read`),
+  `getNameGroups` and `linkNameGroup` (`registration.write`). Every whole-table read pages
+  with `fetchAllPages`; `getAttendanceStats` does too (attendance passed 1,000 rows in 2026).
+- Pages: `/admin/attendance/matching` (name groups, bulk link, add member) and
+  `/admin/attendance/analytics` (period / service / satellite filters, Export to Excel via
+  `downloadWorkbook` in `src/lib/export.ts`; the workbook is built in the browser).
+- **Learned names, no new table:** the history is `attendance_records` rows with
+  `match_status = 'confirmed'` (a staff decision). `publicCheckIn` calls
+  `learnedMemberIdForName` only after `resolveMemberMatch` fails. It auto-links when the
+  typed name was confirmed to exactly one member at least `LEARNED_NAME_MIN_LINKS` (2)
+  times AND `learnedNameIsUnambiguous` holds (no other directory member confidently
+  matches, contains the typed words, or fits the initials). Auto-links are stored as
+  `auto_matched`, so they never feed the history. A learned link shows the typed name
+  back to the guest, never the record name; if that member is already checked in, the
+  check-in is stored as pending instead of dropped.
+- `linkNameGroup` follows `confirmMatch`: only rows still `pending` with no member are
+  updated; a service the member already attended gets the row marked `ignored`
+  ("Duplicate of an existing check-in").
+- Export sheets: Summary, Services, People, one attendance sheet per service type
+  (dates only as columns, so the grid stays narrow), Check-ins.
+- Export rules: a person is a member id or a normalized typed name, counted once per
+  service; services with no counted check-in are dropped; `is_first_timer` is the recorded
+  answer only (the "first check-in on record" fallback would flag long-time members).
+- Excel styling: `buildAttendanceSheets` returns a `layout` per sheet (header rows, frozen
+  rows and columns, filter row, month merges, total row). `downloadWorkbook` in
+  `src/lib/export.ts` writes it with `exceljs` (dynamic import, browser only): colored
+  headers, frozen panes, filters, real date cells for `YYYY-MM-DD` strings. `xlsx` stays for
+  `downloadExcel` and the imports.
+- Trend grouping: `src/lib/attendanceTrend.ts` (`groupTrend`, `weekStart`, `bucketInProgress`;
+  weeks run Sunday to Saturday, dates handled as UTC strings) and
+  `src/components/attendance/TrendSection.tsx`. No Change value for service grouping
+  (rows are different service types) or for a week or month still in progress.
+- `getAttendanceStats` counts first-timers from the recorded answer only, the same rule
+  as the export.
+- Services page: `/admin/attendance/services?session=<uuid>` (read only, `registration.read`).
+  `src/server/functions/attendanceServices.ts`: `getServiceList`, `getServiceAttendees`
+  (no phone or email returned). Sort, search, filter and export rows are pure helpers in
+  `src/lib/attendeeTable.ts`.
+
 ## Testing
 
 - Unit tests: `npx vitest run`. All are expected to pass; a red suite means a

@@ -1326,6 +1326,10 @@ export interface AttendanceStats {
   totalCheckins: number
   matchedCheckins: number
   pendingCount: number
+  // Distinct typed names among the check-ins still not linked to a member.
+  unmatchedNames: number
+  // Services in the period with at least one counted check-in.
+  servicesHeld: number
   uniqueMembers: number
   byService: { service_slug: string; service_name: string; count: number }[]
   bySatellite: { satellite_id: string | null; satellite_name: string; count: number }[]
