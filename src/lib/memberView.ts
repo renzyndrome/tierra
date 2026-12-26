@@ -44,3 +44,33 @@ export function toMemberViews<T extends { id: string }>(rows: T[], access: Membe
 export function givingTotalFor(canReadFinances: boolean, total: number | undefined): number | null {
   return canReadFinances ? (total ?? 0) : null
 }
+
+/** Circles as the caller may see them: meeting_location needs members.read. */
+export function toCircleListView<T extends object>(groups: T[], access: MemberAccess): T[] {
+  if (access.canReadAll) return groups
+  return groups.map((group) => {
+    const copy = { ...group } as T & { meeting_location?: unknown }
+    delete copy.meeting_location
+    return copy
+  })
+}
+
+/** One circle with its people, limited the same way as member reads. */
+export function toCircleView<T extends object>(group: T, access: MemberAccess): T {
+  if (access.canReadAll) return group
+  const source = group as unknown as {
+    leader?: { id: string } | null
+    co_leader?: { id: string } | null
+    members?: { member: { id: string } | null }[] | null
+  }
+  const person = (row: { id: string } | null | undefined) => (row ? toMemberView(row, access) : null)
+  return {
+    ...toCircleListView([group], access)[0],
+    leader: person(source.leader),
+    co_leader: person(source.co_leader),
+    members: (source.members ?? []).flatMap((row) => {
+      const member = person(row.member)
+      return member ? [{ ...row, member }] : []
+    }),
+  }
+}

@@ -11,7 +11,8 @@
 import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
 import { createServerAdminClient } from '../../lib/supabase'
-import { getCaller, requirePermission } from './_authGuard'
+import { callerHasPermission, getCaller, getCallerMemberId, requirePermission, type CallerContext } from './_authGuard'
+import { toCircleListView, toCircleView, type MemberAccess } from '../../lib/memberView'
 import { clearDisciplerIfCircleLeader } from '../agapayEnroll'
 import {
   changeMemberCircleRole,
@@ -51,6 +52,15 @@ const cellGroupCreateSchema = cellGroupInsertSchema.extend({
 
 const cellGroupUpdateSchema = cellGroupInsertSchema.partial()
 
+// Member details and meeting_location need members.read.
+async function circleAccess(
+  supabase: ReturnType<typeof createServerAdminClient>,
+  caller: CallerContext,
+): Promise<MemberAccess> {
+  const canReadAll = await callerHasPermission(caller, 'members.read')
+  return { canReadAll, ownMemberId: canReadAll ? null : await getCallerMemberId(supabase, caller.userId) }
+}
+
 // ============================================
 // GET ALL QUEST CIRCLES (simple list for dropdowns)
 // ============================================
@@ -60,7 +70,7 @@ export const getAllCellGroups = createServerFn({ method: 'POST' })
     z.object({ accessToken: z.string(), activeOnly: z.boolean().optional().default(true) }).parse(data)
   )
   .handler(async ({ data }): Promise<CellGroup[]> => {
-    await getCaller(data.accessToken)
+    const caller = await getCaller(data.accessToken)
     const supabase = createServerAdminClient()
 
     let query = supabase
@@ -79,7 +89,7 @@ export const getAllCellGroups = createServerFn({ method: 'POST' })
       throw new Error('Failed to fetch Quest Circles')
     }
 
-    return groups as CellGroup[]
+    return toCircleListView(groups as CellGroup[], await circleAccess(supabase, caller))
   })
 
 // ============================================
@@ -91,7 +101,7 @@ export const getCellGroupWithRelations = createServerFn({ method: 'POST' })
     z.object({ accessToken: z.string(), id: z.string().uuid() }).parse(data)
   )
   .handler(async ({ data }) => {
-    await getCaller(data.accessToken)
+    const caller = await getCaller(data.accessToken)
     const supabase = createServerAdminClient()
 
     const { data: group, error } = await supabase
@@ -120,7 +130,7 @@ export const getCellGroupWithRelations = createServerFn({ method: 'POST' })
       throw new Error('Failed to fetch Quest Circle')
     }
 
-    return group
+    return toCircleView(group, await circleAccess(supabase, caller))
   })
 
 // ============================================
