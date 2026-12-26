@@ -13,10 +13,8 @@ import { Input } from '../../components/ui/input'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table'
 import { Label } from '../../components/ui/label'
 import { Textarea } from '../../components/ui/textarea'
-import { importSpreadsheetData } from '../../server/functions/importMembers'
 import { createCellGroup, updateCellGroup, deleteCellGroup } from '../../server/functions/cellGroups'
 import { circleSaveNotice, memberIdsInQuestCircles, type CircleWithMemberRows } from '../../lib/circleRules'
-import { agapayEnrollFailedCount } from '../../lib/agapay'
 import { createMinistry, updateMinistry, deleteMinistry } from '../../server/functions/ministries'
 import { addSatellite, deleteSatellite } from '../../server/functions/satellites'
 import {
@@ -42,8 +40,7 @@ import { photoChange } from '../../lib/inventoryPhoto'
 import { CellGroupCard, CellGroupCardSkeleton } from '../../components/CellGroupCard'
 import { MinistryCard, MinistryCardSkeleton } from '../../components/MinistryCard'
 import type { Member, CellGroupWithRelations, MinistryWithRelations, Satellite, FinancialOverview, InventoryItem, InventoryCategory, Permission } from '../../lib/types'
-import { hasPermission, type PermissionMatrix } from '../../lib/auth'
-import { getRolePermissions } from '../../server/functions/rolePermissions'
+import { usePermissionCheck } from '../../lib/useLivePermission'
 import { getFinancialOverview } from '../../server/functions/finances'
 import { getInventoryItems, createInventoryItem, updateInventoryItem, deleteInventoryItem, getInventoryCategories, createInventoryCategory, deleteInventoryCategory } from '../../server/functions/inventory'
 import { uploadInventoryPhoto } from '../../lib/storage'
@@ -97,7 +94,8 @@ function LoadGate({ state, groups, onRetry, children }: {
 
 function AdminDashboard() {
   const navigate = useNavigate()
-  const { isAuthenticated, isLoading: authLoading, profile, signOut, session, user } = useAuth()
+  const { isAuthenticated, isLoading: authLoading, profile, signOut, session, user, permissionMatrix } = useAuth()
+  const can = usePermissionCheck()
   // Sent with every guarded server function call ('' fails the server guard).
   const accessToken = session?.access_token ?? ''
 
@@ -124,9 +122,6 @@ function AdminDashboard() {
       active = false
     }
   }, [profile?.member_id])
-  // Live role -> permission matrix (reflects Manage-Roles edits); falls back to
-  // code defaults until loaded.
-  const [permMatrix, setPermMatrix] = useState<PermissionMatrix | undefined>(undefined)
 
   // Data states
   const [members, setMembers] = useState<Member[]>([])
@@ -164,22 +159,14 @@ function AdminDashboard() {
     }
   }, [searchTab])
 
-  // Load the live role -> permission matrix so tab visibility reflects Manage-Roles edits.
-  useEffect(() => {
-    const token = session?.access_token
-    if (!token) return
-    getRolePermissions({ data: { accessToken: token } })
-      .then((m) => setPermMatrix(m))
-      .catch(() => {})
-  }, [session?.access_token])
-
   // If the active tab isn't permitted for this role, fall back to Overview.
   useEffect(() => {
-    if (profile && !canSeeTab(activeTab)) {
+    // Waits for the matrix, so a deep link holds its tab while loading.
+    if (profile && permissionMatrix !== null && !canSeeTab(activeTab)) {
       setActiveTab('overview')
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [profile, activeTab, permMatrix])
+  }, [profile, activeTab, permissionMatrix])
 
   // Satellite detail view
   const [selectedSatelliteId, setSelectedSatelliteId] = useState<string | null>(null)
@@ -289,10 +276,6 @@ function AdminDashboard() {
   }
 
   // Dialogs
-  const [showImportDialog, setShowImportDialog] = useState(false)
-  const [isImporting, setIsImporting] = useState(false)
-  const [importResult, setImportResult] = useState<{ imported: number; skipped: number; disciplerLinks: number; disciplerSkipped?: number; agapayEnrollFailed?: number; ministryLinks: number; errors: string[] } | null>(null)
-
   // Quest Circle CRUD
   const [showCGDialog, setShowCGDialog] = useState(false)
   const [editingCG, setEditingCG] = useState<CellGroupWithRelations | null>(null)
@@ -369,8 +352,7 @@ function AdminDashboard() {
   accessTokenRef.current = accessToken
 
   // Each data group loads only when the role may read it.
-  const mayRead = (permission: Permission) =>
-    profile ? hasPermission(profile.role, permission, permMatrix) : false
+  const mayRead = (permission: Permission) => can(permission) === true
   const canReadMembers = mayRead('members.read')
   const canReadFinances = mayRead('finances.read')
   const canReadInventory = mayRead('inventory.read')
@@ -528,38 +510,7 @@ function AdminDashboard() {
   const canSeeTab = (tab: string): boolean => {
     const perm = TAB_PERMISSIONS[tab]
     if (perm === null || perm === undefined) return true
-    return profile ? hasPermission(profile.role, perm, permMatrix) : false
-  }
-
-  // Handle import spreadsheet data
-  const handleImportSpreadsheet = async () => {
-    setIsImporting(true)
-    setImportResult(null)
-    try {
-      // Fetch the spreadsheet-raw.json data
-      const response = await fetch('/data/spreadsheet-raw.json')
-      if (!response.ok) {
-        throw new Error('Could not load spreadsheet data file. Copy ../data/spreadsheet-raw.json to public/data/spreadsheet-raw.json first.')
-      }
-      const rawData = await response.json()
-
-      const result = await importSpreadsheetData({
-        data: {
-          accessToken,
-          data: {
-            COMMUNITY: rawData.tabs?.COMMUNITY,
-            SATELIGHTS: rawData.tabs?.SATELIGHTS,
-            QUEST_LAGUNA: rawData.tabs?.QUEST_LAGUNA,
-          },
-        },
-      })
-      setImportResult(result.results)
-    } catch (error) {
-      console.error('Import failed:', error)
-      alert(error instanceof Error ? error.message : 'Failed to import data')
-    } finally {
-      setIsImporting(false)
-    }
+    return can(perm) === true
   }
 
   // Refresh data without showing loading spinner
@@ -1402,7 +1353,7 @@ function AdminDashboard() {
                     </CardContent>
                   </Card>
                 </Link>
-                {hasPermission(profile?.role ?? 'member', 'registration.read', permMatrix) && (
+                {can('registration.read') === true && (
                   <Link to="/admin/attendance">
                     <Card className="hover:shadow-md transition-shadow cursor-pointer h-full">
                       <CardContent className="p-4 flex flex-col items-center justify-center text-center">
@@ -2887,19 +2838,6 @@ function AdminDashboard() {
           {/* Settings Tab */}
           <TabsContent value="settings">
               <div className="space-y-6">
-                {/* Import Spreadsheet Data */}
-                <Card className="border-amber-200">
-                  <CardHeader>
-                    <CardTitle className="text-amber-700">Import Spreadsheet Data</CardTitle>
-                    <CardDescription>Import real church member data from the spreadsheet (278 members)</CardDescription>
-                  </CardHeader>
-                  <CardContent>
-                    <Button onClick={() => setShowImportDialog(true)} className="bg-amber-600 hover:bg-amber-700">
-                      Import Members
-                    </Button>
-                  </CardContent>
-                </Card>
-
                 {/* Accounts & Access */}
                 {isAdmin && (
                   <Card className="border-gray-200">
@@ -2930,7 +2868,7 @@ function AdminDashboard() {
                 )}
 
                 {/* Data Quality */}
-                {profile && hasPermission(profile.role, 'members.write', permMatrix) && (
+                {can('members.write') === true && (
                   <Card className="border-gray-200">
                     <CardHeader>
                       <CardTitle>Data Quality</CardTitle>
@@ -2947,75 +2885,6 @@ function AdminDashboard() {
           </TabsContent>
         </Tabs>
       </div>
-
-      {/* Import Spreadsheet Dialog */}
-      <Dialog open={showImportDialog} onOpenChange={(open) => { setShowImportDialog(open); if (!open) setImportResult(null); }}>
-        <DialogContent className="max-w-lg">
-          <DialogHeader>
-            <DialogTitle className="text-amber-700">Import Spreadsheet Data</DialogTitle>
-            <DialogDescription>Import real church member data from the extracted spreadsheet</DialogDescription>
-          </DialogHeader>
-          <div className="py-4">
-            {importResult ? (
-              <div className="space-y-3">
-                <div className="bg-green-50 border border-green-200 rounded-lg p-4">
-                  <p className="font-medium text-green-800 mb-2">Import completed!</p>
-                  <ul className="text-sm text-green-700 space-y-1">
-                    <li>{importResult.imported} members imported</li>
-                    <li>{importResult.skipped} members skipped</li>
-                    <li>{importResult.disciplerLinks} discipler relationships linked</li>
-                    <li>{importResult.disciplerSkipped ?? 0} discipler links skipped: already assigned</li>
-                    <li>{importResult.ministryLinks} ministry assignments created</li>
-                  </ul>
-                </div>
-                {/* Discipler links stand; each member's Edit page Save retries the enrollment. */}
-                {agapayEnrollFailedCount(importResult.agapayEnrollFailed ?? 0) && (
-                  <p className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-amber-800 text-sm">
-                    {agapayEnrollFailedCount(importResult.agapayEnrollFailed ?? 0)}
-                  </p>
-                )}
-                {importResult.errors.length > 0 && (
-                  <div className="bg-red-50 border border-red-200 rounded-lg p-4">
-                    <p className="font-medium text-red-800 mb-2">Errors ({importResult.errors.length}):</p>
-                    <ul className="text-sm text-red-700 space-y-1 max-h-40 overflow-y-auto">
-                      {importResult.errors.map((err, i) => (
-                        <li key={i}>{err}</li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-              </div>
-            ) : (
-              <div className="space-y-3">
-                <p className="text-gray-600">
-                  This will import member data from the extracted Google Spreadsheet into the directory.
-                </p>
-                <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 text-sm">
-                  <p className="font-medium text-amber-800 mb-1">Data includes:</p>
-                  <ul className="text-amber-700 space-y-0.5">
-                    <li>COMMUNITY tab (~12 members)</li>
-                    <li>SATELIGHTS tab (~101 members)</li>
-                    <li>QUEST LAGUNA tab (~165 members)</li>
-                  </ul>
-                </div>
-                <p className="text-sm text-gray-500">
-                  Members are matched to satellites automatically. Every row is added as a new member, so an import runs once.
-                </p>
-              </div>
-            )}
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => { setShowImportDialog(false); setImportResult(null); }}>
-              {importResult ? 'Close' : 'Cancel'}
-            </Button>
-            {!importResult && (
-              <Button onClick={handleImportSpreadsheet} disabled={isImporting} className="bg-amber-600 hover:bg-amber-700">
-                {isImporting ? 'Importing...' : 'Start Import'}
-              </Button>
-            )}
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
 
       {/* Quest Circle Create/Edit Dialog */}
       <Dialog open={showCGDialog} onOpenChange={setShowCGDialog}>

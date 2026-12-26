@@ -29,7 +29,6 @@ the server (tested, unused by the UI).
 | Placement (`placeMemberInCircle`), role change (`changeMemberCircleRole`), leader-change move (`moveDisciplesToNewLeader`) and reactivation dedupe (`endPlainRowsInAnotherCircle`) | `src/server/circlePlacement.ts` |
 | Add / remove / reactivate / role change, leader change on circle save | `src/server/functions/cellGroups.ts` |
 | QR claim placement | `src/server/functions/memberClaims.ts` (`placeClaimInCircle`) |
-| Spreadsheet import discipler step | `src/server/functions/importMembers.ts` |
 | Discipler set, clear, Agapay enrollment, stage-change audit (`recordAgapayStageChange`), enrollment check (`hasAgapayEnrollment`) | `src/server/agapayEnroll.ts` |
 | Enroll and stage audit after a member save | `src/server/functions/members.ts` (`savedWithDiscipler`, `savedStageChange`) |
 | Edit payload without unchanged stage and discipler (`withoutUnchangedAgapayFields`), enrollment flag and warning copy (`agapayEnrollFlag`, `enrollFailedAfter`, `withAgapayEnrollNote`, `agapayEnrollFailedCount`) | `src/lib/agapay.ts` |
@@ -369,9 +368,9 @@ not_eligible | failed`:
 Server responses carry `agapayEnrollFailed` (`agapayEnrollFlag`) only when an
 enrollment ran: `createMember`, `updateMember`, `addMemberToCellGroup`,
 `updateMemberCellGroupRole`. Batch steps return a count instead
-(`updateCellGroup.membersEnrollFailed`, import `results.agapayEnrollFailed`),
+(`updateCellGroup.membersEnrollFailed`),
 and the claim paths add the failure to the claim note. The save, add, role
-change, move, import or link itself stands. UI warnings (non-blocking, amber):
+change, move or link itself stands. UI warnings (non-blocking, amber):
 
 | Where | Text |
 |---|---|
@@ -380,37 +379,16 @@ change, move, import or link itself stands. UI warnings (non-blocking, amber):
 | Circle page add, circle page role change to Member, member profile circle add | "Agapay enrollment failed. Save on the Edit Member page to retry." |
 | Claim **Link record** / **Create record** note, saved claim note (auto-link too) | the circle note, if any, then "Agapay enrollment failed. Save on the Edit Member page to retry." |
 | Quest Circles tab after a leader change | "N Agapay enrollments failed. Save on each member's Edit page to retry." (1: "1 Agapay enrollment failed. Save on the member's Edit page to retry.") |
-| Import results | the same count line, below the totals |
 
 Every retry above is the member edit page: it always sends
 `retryAgapayEnroll: true`, so its Save re-runs `enrollInAgapayIfEligible`
 for a member with a discipler (a profile with no checklist is repaired). The
-count lines name no member: the
-moved members are the circle's plain members now walking with the new
-leader; the import ones are members whose discipler the import set. Saving
+count line names no member: the moved members are the circle's plain members
+now walking with the new leader. Saving
 an already enrolled member is a no-op for Agapay.
 
 The circle page role change and add share one warning slot (`addNotice`),
 cleared at the start of either action.
-
-## Spreadsheet import
-
-`importSpreadsheetData` (Admin → Settings → **Import Members**), discipler step:
-
-- Sets `discipler_id` only where it is null (`.is('discipler_id', null)`).
-  A member who already has a discipler is counted in `disciplerSkipped` and
-  shown as "discipler links skipped: already assigned".
-- Each discipler it sets is followed by `enrollInAgapayIfEligible` (source
-  `import`). A `failed` result counts in `results.agapayEnrollFailed`; the
-  import dialog shows `agapayEnrollFailedCount` in amber below the totals.
-  The discipler link stands.
-- The name lookup over existing members pages through `fetchAllPages`
-  (`src/lib/fetchAllPages.ts`), so directories over 1000 rows are matched in
-  full.
-- Duplicate emails: `members.email` is UNIQUE, and the sheet has family
-  members sharing one address. A `23505` on insert retries with
-  `email = null`, so the second person is kept without an email. Deliberate.
-  Re-running the import still inserts every row again (no name dedupe).
 
 ## Archive and delete
 

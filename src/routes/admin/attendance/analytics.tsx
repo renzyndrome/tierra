@@ -20,7 +20,7 @@ import { getSatellites } from '../../../server/functions/satellites'
 import { buildAttendanceSheets } from '../../../lib/attendanceReport'
 import { downloadWorkbook } from '../../../lib/export'
 import { churchToday } from '../../../lib/sessionSchedule'
-import { hasPermission } from '../../../lib/auth'
+import { usePermissionCheck } from '../../../lib/useLivePermission'
 import type { AttendanceStats, ServiceType } from '../../../lib/types'
 import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/card'
 import { Button } from '../../../components/ui/button'
@@ -71,9 +71,10 @@ function periodRange(period: PeriodKey, today: string): { from?: string; to?: st
 }
 
 function AttendanceAnalytics() {
-  const { session, profile } = useAuth()
+  const { session } = useAuth()
   const accessToken = session?.access_token
-  const canMatch = profile ? hasPermission(profile.role, 'registration.write') : false
+  const can = usePermissionCheck()
+  const canMatch = can('registration.write') === true
 
   const [stats, setStats] = useState<AttendanceStats | null>(null)
   const [serviceTypes, setServiceTypes] = useState<ServiceType[]>([])

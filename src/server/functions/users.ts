@@ -6,9 +6,18 @@ import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
 import { createServerAdminClient } from '../../lib/supabase'
 import { toSafeSearchTerm } from '../../lib/searchTerm'
-import { requirePermission, getCaller } from './_authGuard'
+import { requirePermission, getCaller, getPermissionMatrix, type CallerContext } from './_authGuard'
+import {
+  INVITE_EMAIL_FAILED,
+  accountChangeError,
+  invitationTargetError,
+  linkedToAnotherAccount,
+  shareableInviteLink,
+  type AccountChange,
+} from '../../lib/accountRules'
+import { accountSatelliteId, memberSatelliteId } from '../../lib/profileRules'
 import { isResendConfigured, sendInviteEmail } from '../email'
-import { getRoleDisplayName } from '../../lib/auth'
+import { getRoleDisplayName, permissionsForRole } from '../../lib/auth'
 import type { AdminUserListItem, UserInvitation, UserRole } from '../../lib/types'
 
 const ROLE_VALUES = ['admin', 'finance', 'satellite', 'registration', 'discipleship', 'member'] as const
@@ -45,6 +54,77 @@ async function findAuthUserByEmail(admin: AdminClient, email: string) {
     if (data.users.length < 200) break
   }
   return null
+}
+
+// Refuse an account change the caller may not make. Fails closed when the
+// target account cannot be read.
+async function assertAccountChange(
+  admin: AdminClient,
+  caller: CallerContext,
+  change: Pick<AccountChange, 'action' | 'targetId' | 'nextRole'>,
+) {
+  let target: AccountChange['target'] = null
+  if (change.targetId) {
+    const { data, error } = await admin
+      .from('user_profiles')
+      .select('role, is_active')
+      .eq('id', change.targetId)
+      .maybeSingle()
+    if (error) throw new Error('Account check failed. Retry.')
+    if (data) target = { role: data.role as UserRole, isActive: data.is_active !== false }
+  }
+
+  let activeAdminCount = 0
+  if (target?.role === 'admin') {
+    const { count } = await admin
+      .from('user_profiles')
+      .select('id', { count: 'exact', head: true })
+      .eq('role', 'admin')
+      .eq('is_active', true)
+    activeAdminCount = count ?? 0
+  }
+
+  // Non-admin callers grant no role stronger than their own.
+  let callerPermissions: string[] = []
+  let nextRolePermissions: string[] = []
+  if (caller.role !== 'admin' && change.nextRole) {
+    const matrix = await getPermissionMatrix(admin)
+    callerPermissions = permissionsForRole(caller.role, matrix)
+    nextRolePermissions = permissionsForRole(change.nextRole, matrix)
+  }
+
+  const refusal = accountChangeError({
+    ...change,
+    callerPermissions,
+    nextRolePermissions,
+    callerId: caller.userId,
+    callerRole: caller.role,
+    target,
+    activeAdminCount,
+  })
+  if (refusal) throw new Error(refusal)
+}
+
+// Refuse a sign-in link for an account already in use. Fails closed when the
+// profile cannot be read.
+async function assertInvitable(
+  admin: AdminClient,
+  action: 'invite' | 'resend',
+  user: { id: string; last_sign_in_at?: string | null } | null,
+) {
+  if (!user) return
+  const { data, error } = await admin
+    .from('user_profiles')
+    .select('is_active, last_login_at')
+    .eq('id', user.id)
+    .maybeSingle()
+  if (error) throw new Error('Account check failed. Retry.')
+
+  const refusal = invitationTargetError(action, {
+    signedIn: Boolean(user.last_sign_in_at),
+    profile: data ? { isActive: data.is_active !== false, hasLoggedIn: Boolean(data.last_login_at) } : null,
+  })
+  if (refusal) throw new Error(refusal)
 }
 
 // ============================================
@@ -141,6 +221,12 @@ export const inviteUser = createServerFn({ method: 'POST' })
     let actionLink: string | null = null
 
     const existing = await findAuthUserByEmail(admin, email)
+    await assertAccountChange(admin, caller, {
+      action: 'invite',
+      targetId: existing?.id ?? null,
+      nextRole: data.role,
+    })
+    await assertInvitable(admin, 'invite', existing)
     if (existing) {
       // Existing account: (re)assign the role/satellite.
       userId = existing.id
@@ -238,7 +324,13 @@ export const inviteUser = createServerFn({ method: 'POST' })
       .single()
     if (recErr) throw new Error(`Failed to record invitation: ${recErr.message}`)
 
-    return { invitation: invitation as UserInvitation, emailed, actionLink }
+    const link = shareableInviteLink(caller.role, actionLink)
+    return {
+      invitation: invitation as UserInvitation,
+      emailed,
+      actionLink: link,
+      notice: !emailed && !link ? INVITE_EMAIL_FAILED : null,
+    }
   })
 
 // ============================================
@@ -255,25 +347,13 @@ const updateRoleSchema = z.object({
 export const updateUserRole = createServerFn({ method: 'POST' })
   .inputValidator((input: z.infer<typeof updateRoleSchema>) => updateRoleSchema.parse(input))
   .handler(async ({ data }) => {
-    await requirePermission(data.accessToken, 'users.manage')
+    const caller = await requirePermission(data.accessToken, 'users.manage')
     const admin = createServerAdminClient()
-
-    // Never allow demoting the last remaining active admin.
-    if (data.role !== 'admin') {
-      const { data: target } = await admin
-        .from('user_profiles')
-        .select('role')
-        .eq('id', data.userId)
-        .single()
-      if (target?.role === 'admin') {
-        const { count } = await admin
-          .from('user_profiles')
-          .select('id', { count: 'exact', head: true })
-          .eq('role', 'admin')
-          .eq('is_active', true)
-        if ((count ?? 0) <= 1) throw new Error('Cannot change the role of the last active admin')
-      }
-    }
+    await assertAccountChange(admin, caller, {
+      action: 'setRole',
+      targetId: data.userId,
+      nextRole: data.role,
+    })
 
     const { error } = await admin
       .from('user_profiles')
@@ -298,26 +378,11 @@ export const setUserActive = createServerFn({ method: 'POST' })
   .inputValidator((input: z.infer<typeof setActiveSchema>) => setActiveSchema.parse(input))
   .handler(async ({ data }) => {
     const caller = await requirePermission(data.accessToken, 'users.manage')
-    if (data.userId === caller.userId && !data.isActive) {
-      throw new Error('You cannot deactivate your own account')
-    }
-
     const admin = createServerAdminClient()
-    if (!data.isActive) {
-      const { data: target } = await admin
-        .from('user_profiles')
-        .select('role')
-        .eq('id', data.userId)
-        .single()
-      if (target?.role === 'admin') {
-        const { count } = await admin
-          .from('user_profiles')
-          .select('id', { count: 'exact', head: true })
-          .eq('role', 'admin')
-          .eq('is_active', true)
-        if ((count ?? 0) <= 1) throw new Error('Cannot deactivate the last active admin')
-      }
-    }
+    await assertAccountChange(admin, caller, {
+      action: data.isActive ? 'activate' : 'deactivate',
+      targetId: data.userId,
+    })
 
     const { error } = await admin
       .from('user_profiles')
@@ -341,25 +406,8 @@ export const deleteUser = createServerFn({ method: 'POST' })
   .inputValidator((input: z.infer<typeof deleteUserSchema>) => deleteUserSchema.parse(input))
   .handler(async ({ data }) => {
     const caller = await requirePermission(data.accessToken, 'users.manage')
-    if (data.userId === caller.userId) {
-      throw new Error('You cannot remove your own account')
-    }
-
     const admin = createServerAdminClient()
-
-    // Never remove the last admin account.
-    const { data: target } = await admin
-      .from('user_profiles')
-      .select('role')
-      .eq('id', data.userId)
-      .single()
-    if (target?.role === 'admin') {
-      const { count } = await admin
-        .from('user_profiles')
-        .select('id', { count: 'exact', head: true })
-        .eq('role', 'admin')
-      if ((count ?? 0) <= 1) throw new Error('Cannot remove the last admin account')
-    }
+    await assertAccountChange(admin, caller, { action: 'delete', targetId: data.userId })
 
     // Delete the auth user; FK cascades remove user_profiles + user_finance_pins.
     // The linked member record (church directory data) is intentionally kept.
@@ -400,10 +448,21 @@ const invitationIdSchema = z.object({
   invitationId: z.string().uuid(),
 })
 
+// An admin invitation, or one whose account is now an admin, is admin-only.
+async function assertInvitationChange(
+  admin: AdminClient,
+  caller: CallerContext,
+  inv: { role: string; email: string; invited_user_id: string | null },
+) {
+  if (caller.role === 'admin') return
+  const targetId = inv.invited_user_id ?? (await findAuthUserByEmail(admin, inv.email))?.id ?? null
+  await assertAccountChange(admin, caller, { action: 'invitation', targetId, nextRole: inv.role as UserRole })
+}
+
 export const revokeInvitation = createServerFn({ method: 'POST' })
   .inputValidator((input: z.infer<typeof invitationIdSchema>) => invitationIdSchema.parse(input))
   .handler(async ({ data }) => {
-    await requirePermission(data.accessToken, 'users.manage')
+    const caller = await requirePermission(data.accessToken, 'users.manage')
     const admin = createServerAdminClient()
 
     const { data: inv } = await admin
@@ -412,6 +471,7 @@ export const revokeInvitation = createServerFn({ method: 'POST' })
       .eq('id', data.invitationId)
       .single()
     if (!inv) throw new Error('Invitation not found')
+    await assertInvitationChange(admin, caller, inv)
 
     // If never accepted, delete the pending auth user so the link can't be used.
     if (inv.status === 'pending' && inv.invited_user_id) {
@@ -433,7 +493,7 @@ export const revokeInvitation = createServerFn({ method: 'POST' })
 export const resendInvitation = createServerFn({ method: 'POST' })
   .inputValidator((input: z.infer<typeof invitationIdSchema>) => invitationIdSchema.parse(input))
   .handler(async ({ data }) => {
-    await requirePermission(data.accessToken, 'users.manage')
+    const caller = await requirePermission(data.accessToken, 'users.manage')
     const admin = createServerAdminClient()
 
     const { data: inv } = await admin
@@ -443,8 +503,15 @@ export const resendInvitation = createServerFn({ method: 'POST' })
       .single()
     if (!inv) throw new Error('Invitation not found')
     if (inv.status !== 'pending') throw new Error('Only pending invitations can be resent')
+    await assertInvitationChange(admin, caller, inv)
+    await assertInvitable(admin, 'resend', await findAuthUserByEmail(admin, inv.email))
 
     const redirectTo = appRedirectUrl()
+    // Email failed: only an admin receives the raw link.
+    const unsent = (raw: string | null) => {
+      if (caller.role !== 'admin') throw new Error(INVITE_EMAIL_FAILED)
+      return { emailed: false, actionLink: shareableInviteLink(caller.role, raw) }
+    }
 
     // Resend path: generate a fresh sign-in link and send it via Resend.
     if (isResendConfigured()) {
@@ -465,10 +532,10 @@ export const resendInvitation = createServerFn({ method: 'POST' })
           })
           return { emailed: true, actionLink: null }
         } catch {
-          return { emailed: false, actionLink }
+          return unsent(actionLink)
         }
       }
-      return { emailed: false, actionLink }
+      return unsent(actionLink)
     }
 
     // Default: re-send the Supabase invite email, with a shareable link fallback.
@@ -477,6 +544,7 @@ export const resendInvitation = createServerFn({ method: 'POST' })
       redirectTo,
     })
     if (!invErr) return { emailed: true, actionLink: null }
+    if (caller.role !== 'admin') throw new Error(INVITE_EMAIL_FAILED)
 
     const { data: link, error: linkErr } = await admin.auth.admin.generateLink({
       type: 'magiclink',
@@ -484,7 +552,7 @@ export const resendInvitation = createServerFn({ method: 'POST' })
       options: { redirectTo },
     })
     if (linkErr || !link) throw new Error(invErr.message)
-    return { emailed: false, actionLink: link.properties?.action_link ?? null }
+    return unsent(link.properties?.action_link ?? null)
   })
 
 // ============================================
@@ -541,57 +609,102 @@ export const completeOwnProfile = createServerFn({ method: 'POST' })
       )
     }
 
-    const { data: profile } = await admin
+    const failed = (error: unknown): never => {
+      console.error('Error completing profile:', error)
+      throw new Error('Profile not saved. Retry.')
+    }
+
+    const { data: profile, error: profileErr } = await admin
       .from('user_profiles')
       .select('member_id, satellite_id')
       .eq('id', caller.userId)
       .single()
+    if (profileErr) failed(profileErr)
 
-    const satelliteId = data.satelliteId
-    const baseFields = { name: data.name, email: caller.email, satellite_id: satelliteId }
+    // Existing values win: the chosen satellite only fills an empty one, and
+    // the account scope is only ever set for a member-role account.
+    const accountSatellite = accountSatelliteId(
+      caller.role,
+      profile?.satellite_id ?? null,
+      data.satelliteId,
+    )
+
+    let existing: { id: string; email: string | null; satellite_id: string | null } | null = null
+    if (profile?.member_id || caller.email) {
+      const query = admin.from('members').select('id, email, satellite_id')
+      const { data: found } = await (profile?.member_id
+        ? query.eq('id', profile.member_id)
+        : // Link to an existing member with the same email if one exists.
+          query.eq('email', caller.email as string)
+      ).maybeSingle()
+      existing = found
+    }
+
+    // An email match already backing another account is left untouched.
+    if (existing && !profile?.member_id) {
+      const { data: links, error: linkErr } = await admin
+        .from('user_profiles')
+        .select('id')
+        .eq('member_id', existing.id)
+      if (linkErr) failed(linkErr)
+      if (linkedToAnotherAccount((links ?? []).map((l) => l.id as string), caller.userId)) {
+        existing = null
+      }
+    }
+
+    const baseFields = {
+      name: data.name,
+      email: existing?.email || caller.email,
+      satellite_id: memberSatelliteId(
+        existing?.satellite_id ?? null,
+        profile?.satellite_id ?? null,
+        data.satelliteId,
+      ),
+    }
 
     let memberId: string
 
-    if (profile?.member_id) {
-      await admin.from('members').update(baseFields).eq('id', profile.member_id)
-      memberId = profile.member_id
+    if (existing) {
+      const { error } = await admin.from('members').update(baseFields).eq('id', existing.id)
+      if (error) failed(error)
+      memberId = existing.id
+    } else if (profile?.member_id) {
+      throw new Error('Member record not loaded. Retry.')
     } else {
-      // Link to an existing member with the same email if one exists.
-      let existingId: string | null = null
-      if (caller.email) {
-        const { data: existing } = await admin
-          .from('members')
-          .select('id')
-          .eq('email', caller.email)
-          .maybeSingle()
-        existingId = existing?.id ?? null
-      }
-
-      if (existingId) {
-        await admin.from('members').update(baseFields).eq('id', existingId)
-        memberId = existingId
-      } else {
-        const { data: created, error: createErr } = await admin
-          .from('members')
-          .insert({ ...baseFields, city: '', discipleship_stage: 'Newbie', membership_status: 'active' })
-          .select('id')
-          .single()
-        if (createErr) throw new Error(createErr.message)
-        memberId = created.id
-      }
-      await admin.from('user_profiles').update({ member_id: memberId }).eq('id', caller.userId)
+      const { data: created, error: createErr } = await admin
+        .from('members')
+        .insert({ ...baseFields, city: '', discipleship_stage: 'Newbie', membership_status: 'active' })
+        .select('id')
+        .single()
+      if (createErr || !created) failed(createErr)
+      memberId = created!.id
     }
 
-    // Keep the account's satellite scope in sync with the chosen satellite.
-    await admin.from('user_profiles').update({ satellite_id: satelliteId }).eq('id', caller.userId)
+    if (!profile?.member_id) {
+      const { error } = await admin.from('user_profiles').update({ member_id: memberId }).eq('id', caller.userId)
+      if (error) failed(error)
+    }
 
-    // Link the chosen ministry (idempotent).
-    await admin
+    // Set the account's satellite scope only when it was empty.
+    if (accountSatellite && !profile?.satellite_id) {
+      const { error } = await admin.from('user_profiles').update({ satellite_id: accountSatellite }).eq('id', caller.userId)
+      if (error) failed(error)
+    }
+
+    // Link the chosen ministry. An existing row keeps its role.
+    const { error: ministryErr } = await admin
       .from('member_ministries')
       .upsert(
         { member_id: memberId, ministry_id: data.ministryId, role: 'volunteer', is_active: true },
-        { onConflict: 'member_id,ministry_id' },
+        { onConflict: 'member_id,ministry_id', ignoreDuplicates: true },
       )
+    if (ministryErr) failed(ministryErr)
+    const { error: activateErr } = await admin
+      .from('member_ministries')
+      .update({ is_active: true })
+      .eq('member_id', memberId)
+      .eq('ministry_id', data.ministryId)
+    if (activateErr) failed(activateErr)
 
     return { success: true, memberId }
   })
@@ -722,8 +835,9 @@ const linkAccountSchema = z.object({
 export const linkAccountToMember = createServerFn({ method: 'POST' })
   .inputValidator((input: z.infer<typeof linkAccountSchema>) => linkAccountSchema.parse(input))
   .handler(async ({ data }): Promise<{ success: boolean }> => {
-    await requirePermission(data.accessToken, 'users.manage')
+    const caller = await requirePermission(data.accessToken, 'users.manage')
     const admin = createServerAdminClient()
+    await assertAccountChange(admin, caller, { action: 'link', targetId: data.userId })
 
     if (data.memberId) {
       const { data: member } = await admin

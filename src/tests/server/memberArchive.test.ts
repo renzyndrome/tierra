@@ -16,7 +16,7 @@ import {
   memberArchiveBlockReason,
   memberDeleteBlockReason,
 } from '../../server/memberArchive'
-import { AGAPAY_HISTORY_EXISTS, DISCIPLES_ASSIGNED } from '../../lib/memberArchiveRules'
+import { AGAPAY_HISTORY_EXISTS, DISCIPLES_ASSIGNED, RECORDS_EXIST } from '../../lib/memberArchiveRules'
 
 interface Query {
   table: string
@@ -113,6 +113,17 @@ describe('memberDeleteBlockReason', () => {
     hasAgapayEnrollment.mockResolvedValue(true)
     const { client } = fakeClient(world())
     expect(await memberDeleteBlockReason(client, MEMBER)).toBe(AGAPAY_HISTORY_EXISTS)
+  })
+
+  it.each(['financial_transactions', 'attendance_records'])('refuses a member with %s rows', async (table) => {
+    const { client, queries } = fakeClient(world({ [`${table}:select`]: () => ({ data: [{ id: 'row-1' }], error: null }) }))
+    expect(await memberDeleteBlockReason(client, MEMBER)).toBe(RECORDS_EXIST)
+    expect(queries.find((q) => q.table === table)!.calls).toContainEqual(['eq', ['member_id', MEMBER]])
+  })
+
+  it.each(['financial_transactions', 'attendance_records'])('throws when the %s read fails', async (table) => {
+    const { client } = fakeClient(world({ [`${table}:select`]: () => ({ data: null, error: { message: 'down' } }) }))
+    await expect(memberDeleteBlockReason(client, MEMBER)).rejects.toBeTruthy()
   })
 
   it('applies the archive refusals first', async () => {

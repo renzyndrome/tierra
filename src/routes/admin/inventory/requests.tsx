@@ -7,7 +7,7 @@ import { createFileRoute, Link } from '@tanstack/react-router'
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import { useAuth } from '../../../components/AuthProvider'
 import { AdminRoute } from '../../../components/ProtectedRoute'
-import { hasPermission } from '../../../lib/auth'
+import { usePermissionCheck } from '../../../lib/useLivePermission'
 import { getInventoryItems } from '../../../server/functions/inventory'
 import { getAllMembersLite } from '../../../server/functions/members'
 import { getAllMinistries } from '../../../server/functions/ministries'
@@ -98,9 +98,10 @@ function emptyForm() {
 }
 
 function BorrowRequestsPage() {
-  const { session, profile } = useAuth()
+  const { session } = useAuth()
   const accessToken = session?.access_token
-  const canWrite = profile ? hasPermission(profile.role, 'inventory.write') : false
+  const can = usePermissionCheck()
+  const canWrite = can('inventory.write') === true
 
   const [requests, setRequests] = useState<InventoryBorrowRequestWithRelations[]>([])
   const [statusFilter, setStatusFilter] = useState<'' | BorrowStatus>('')

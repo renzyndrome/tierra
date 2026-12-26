@@ -48,15 +48,32 @@ export async function memberArchiveBlockReason(supabase: AdminClient, memberId: 
   return archiveBlockReason(await archiveFacts(supabase, memberId))
 }
 
+/** Does any row of the table point at this member? Throws on a failed read. */
+async function hasMemberRows(
+  supabase: AdminClient,
+  table: 'financial_transactions' | 'attendance_records',
+  memberId: string,
+): Promise<boolean> {
+  const { data, error } = await supabase.from(table).select('id').eq('member_id', memberId).limit(1)
+  if (error) throw error
+  return ((data ?? []) as unknown[]).length > 0
+}
+
 /**
  * Why permanently deleting the member is refused, or null: the archive
- * refusals, then an Agapay record. Throws on a failed read.
+ * refusals, then an Agapay record, then giving or attendance rows. Throws on a
+ * failed read.
  */
 export async function memberDeleteBlockReason(supabase: AdminClient, memberId: string): Promise<string | null> {
   const facts = await archiveFacts(supabase, memberId)
   const archiveReason = archiveBlockReason(facts)
   if (archiveReason) return archiveReason
-  return deleteBlockReason({ ...facts, agapayEnrolled: await hasAgapayEnrollment(supabase, memberId) })
+  const [agapayEnrolled, hasGiving, hasAttendance] = await Promise.all([
+    hasAgapayEnrollment(supabase, memberId),
+    hasMemberRows(supabase, 'financial_transactions', memberId),
+    hasMemberRows(supabase, 'attendance_records', memberId),
+  ])
+  return deleteBlockReason({ ...facts, agapayEnrolled, hasGiving, hasAttendance })
 }
 
 /**

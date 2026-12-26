@@ -347,7 +347,8 @@ export const deleteMember = createServerFn({ method: 'POST' })
     await requirePermission(data.accessToken, 'members.delete')
     const supabase = createServerAdminClient()
 
-    // Same refusals as archive, plus Agapay history (see memberArchiveRules.ts).
+    // Same refusals as archive, plus Agapay, giving and attendance history
+    // (see memberArchiveRules.ts).
     let blockReason: string | null
     try {
       blockReason = await memberDeleteBlockReason(supabase, data.id)

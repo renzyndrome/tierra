@@ -17,3 +17,5 @@ coverage
 src/tests
 vitest.config.ts
 danang.jpg
+# Local data files hold member PII; never bake them into an image.
+public/data

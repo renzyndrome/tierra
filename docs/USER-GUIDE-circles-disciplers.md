@@ -133,7 +133,7 @@ is set on the circle itself, not here.
 
 ## Agapay enrollment warnings
 
-A save, circle add, role change, leader change, sign-up link or import
+A save, circle add, role change, leader change or sign-up link
 stands even when adding the member to Agapay fails.
 
 | Where | Warning |
@@ -143,13 +143,12 @@ stands even when adding the member to Agapay fails.
 | Circle page **Add Member**, member profile **Quest Circles** add | "Agapay enrollment failed. Save on the Edit Member page to retry." |
 | Sign-up request **Link record** or **Create record**, and the note under a linked request (auto-linked too) | "Agapay enrollment failed. Save on the Edit Member page to retry.", after any circle note |
 | **Quest Circles** tab after a leader change | "2 Agapay enrollments failed. Save on each member's Edit page to retry." |
-| **Import Members** results | Same count line, below the totals |
 
 Saving the member's Edit page retries. A member already in Agapay with an
 empty checklist gets the checklist for the current stage on that save. The
-count lines name no member: after a leader change, the circle members now
-walking with the new leader; after an import, the members whose discipler
-the import set. Saving a member already in Agapay changes nothing there.
+count line names no member. After a leader change, it counts the circle
+members now walking with the new leader. Saving a member already in Agapay
+changes nothing there.
 
 ## Changing a circle's leader
 
@@ -197,18 +196,6 @@ this circle as a disciple** stays ticked.
 The note shows after **Link record** or **Create record**, and under the
 linked request. Confident matches (Admin → **Member sign-ups** →
 **Auto-linked**) are linked only: no circle. Add them on the circle page.
-
-## Spreadsheet import
-
-Admin → **Settings** → **Import Members**. A discipler from the sheet is set
-only for members with no discipler. Members who already have one keep it,
-counted as "discipler links skipped: already assigned". A discipler set by the
-import also adds the member to Agapay. Failed adds show as a count below
-the totals, for example "3 Agapay enrollments failed. Save on each member's
-Edit page to retry."
-
-Family members sharing one email address: the second person is imported
-without an email.
 
 ## Circles started in Agapay
 

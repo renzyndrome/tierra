@@ -18,9 +18,14 @@ describe('livePermission', () => {
     expect(livePermission('discipleship', 'cell_groups.write', { discipleship: ['members.write'] })).toBe(false)
   })
 
-  it('falls back to the code defaults after a failed read', () => {
-    expect(livePermission('discipleship', 'cell_groups.write', 'fallback')).toBe(true)
-    expect(livePermission('member', 'cell_groups.write', 'fallback')).toBe(false)
+  it('denies after a failed read', () => {
+    expect(livePermission('discipleship', 'cell_groups.write', 'error')).toBe(false)
+    expect(livePermission('admin', 'cell_groups.write', 'error')).toBe(true)
+  })
+
+  it('grants nothing to a role with zero rows', () => {
+    expect(livePermission('discipleship', 'cell_groups.write', { discipleship: [] })).toBe(false)
+    expect(livePermission('discipleship', 'cell_groups.write', {})).toBe(false)
   })
 
   it('always grants admin, as the server guard does', () => {

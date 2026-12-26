@@ -4,8 +4,10 @@ import { createContext, useContext, useEffect, useState, useCallback, useRef } f
 import type { User, Session } from '@supabase/supabase-js'
 import { supabase } from '../lib/supabase'
 import type { UserProfile, Member } from '../lib/types'
-import type { AuthState } from '../lib/auth'
+import type { AuthState, LiveMatrixState } from '../lib/auth'
 import { initialAuthState } from '../lib/auth'
+import { useRefetchOnFocus } from '../lib/useRefetchOnFocus'
+import { getRolePermissions } from '../server/functions/rolePermissions'
 
 // ============================================
 // AUTH CONTEXT
@@ -19,6 +21,9 @@ interface AuthContextValue extends AuthState {
   resetPassword: (email: string) => Promise<{ error: Error | null }>
   updatePassword: (newPassword: string) => Promise<{ error: Error | null }>
   refreshProfile: () => Promise<void>
+  /** Live role -> permission matrix. Read it through useLivePermission.ts. */
+  permissionMatrix: LiveMatrixState
+  refreshPermissions: () => Promise<void>
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null)
@@ -280,6 +285,37 @@ export function AuthProvider({ children }: AuthProviderProps) {
     }
   }, [state.user, fetchUserProfile])
 
+  // One permission matrix for the whole app, reloaded on a new token and on
+  // tab return. A failed reload keeps the last loaded matrix (the server
+  // guards still decide every call).
+  const [permissionMatrix, setPermissionMatrix] = useState<LiveMatrixState>(null)
+  const matrixRequest = useRef(0)
+  const accessToken = state.session?.access_token
+
+  const refreshPermissions = useCallback(async () => {
+    if (!accessToken) return
+    const request = ++matrixRequest.current
+    setPermissionMatrix(prev => (prev === 'error' ? null : prev))
+    try {
+      const matrix = await getRolePermissions({ data: { accessToken } })
+      if (request === matrixRequest.current) setPermissionMatrix(matrix)
+    } catch (err) {
+      console.error('Error loading role permissions:', err)
+      if (request === matrixRequest.current) setPermissionMatrix(prev => prev ?? 'error')
+    }
+  }, [accessToken])
+
+  useEffect(() => {
+    if (!accessToken) {
+      matrixRequest.current++
+      setPermissionMatrix(null)
+      return
+    }
+    refreshPermissions()
+  }, [accessToken, refreshPermissions])
+
+  useRefetchOnFocus(refreshPermissions, Boolean(accessToken))
+
   const value: AuthContextValue = {
     ...state,
     signIn,
@@ -289,6 +325,8 @@ export function AuthProvider({ children }: AuthProviderProps) {
     resetPassword,
     updatePassword,
     refreshProfile,
+    permissionMatrix,
+    refreshPermissions,
   }
 
   return (

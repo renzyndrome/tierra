@@ -98,13 +98,6 @@ src/
     constants.ts          # App constants
 ```
 
-## Data Import
-
-Source data files (spreadsheets, raw JSON) live outside this repo in `../data/`. To use the import tools in the admin Settings tab:
-
-1. Place `spreadsheet-raw.json` in `public/data/`
-2. Use the Import, Re-link, or Generate Quest Circles tools from the Settings tab
-
 ## Admin Dashboard Tabs
 
 | Tab | Description |
@@ -115,4 +108,4 @@ Source data files (spreadsheets, raw JSON) live outside this repo in `../data/`.
 | Quest Circles | Circle cards with CRUD, member management |
 | Ministries | Ministry cards with CRUD, member management |
 | Events | Event creation and management |
-| Settings | Data import, re-link relationships, purge tools |
+| Settings | Accounts and access, member name review |

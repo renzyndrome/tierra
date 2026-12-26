@@ -34,7 +34,8 @@ import {
   getCategoryColor,
   formatCurrency,
 } from '../../lib/constants'
-import { hasPermission } from '../../lib/auth'
+import { usePermissionCheck } from '../../lib/useLivePermission'
+import { PermissionCheckFailed } from '../../components/ProtectedRoute'
 import { FinancePinGate } from '../../components/FinancePinGate'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../../components/ui/card'
 import { Button } from '../../components/ui/button'
@@ -72,7 +73,7 @@ export const Route = createFileRoute('/finances/')({
 
 function FinancesPage() {
   const navigate = useNavigate()
-  const { isAuthenticated, isLoading: authLoading, profile, session } = useAuth()
+  const { isAuthenticated, isLoading: authLoading, profile, session, permissionMatrix } = useAuth()
   const accessToken = session?.access_token
 
   // Data state
@@ -146,7 +147,8 @@ function FinancesPage() {
   // PIN gate state (server-verified per-user finance PIN — see FinancePinGate)
   const [isPinAuthenticated, setIsPinAuthenticated] = useState(false)
 
-  const canViewFinances = profile ? hasPermission(profile.role, 'finances.read') : false
+  const viewCheck = usePermissionCheck()('finances.read')
+  const canViewFinances = viewCheck === true
   const userSatelliteId = profile?.role === 'satellite' ? profile.satellite_id : null
 
   // Redirect if not authenticated
@@ -446,8 +448,8 @@ function FinancesPage() {
     }
   }
 
-  // Auth loading
-  if (authLoading) {
+  // Auth and permission loading
+  if (authLoading || (profile && viewCheck === null)) {
     return (
       <div className="min-h-screen flex items-center justify-center">
         <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-[#8B1538]" />
@@ -456,6 +458,8 @@ function FinancesPage() {
   }
 
   if (!isAuthenticated) return null
+
+  if (permissionMatrix === 'error' && profile?.role !== 'admin') return <PermissionCheckFailed />
 
   // No finance access
   if (!canViewFinances) {

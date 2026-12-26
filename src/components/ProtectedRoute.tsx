@@ -4,7 +4,8 @@ import { useNavigate } from '@tanstack/react-router'
 import { useEffect } from 'react'
 import { useAuth } from './AuthProvider'
 import type { UserRole, Permission } from '../lib/types'
-import { hasPermission, hasMinimumRole } from '../lib/auth'
+import { hasMinimumRole } from '../lib/auth'
+import { usePermissionCheck } from '../lib/useLivePermission'
 
 // ============================================
 // LOADING SPINNER
@@ -62,6 +63,28 @@ function UnauthorizedPage() {
 }
 
 // ============================================
+// PERMISSION READ FAILURE
+// ============================================
+
+export function PermissionCheckFailed() {
+  const { refreshPermissions } = useAuth()
+
+  return (
+    <div className="min-h-screen flex items-center justify-center bg-gray-50">
+      <div className="text-center max-w-md mx-auto p-6">
+        <p className="text-gray-600 mb-6">Permission check failed.</p>
+        <button
+          onClick={() => refreshPermissions()}
+          className="px-6 py-2 bg-[#8B1538] text-white rounded-lg hover:bg-[#6B0F2B] transition-colors"
+        >
+          Retry
+        </button>
+      </div>
+    </div>
+  )
+}
+
+// ============================================
 // PROTECTED ROUTE COMPONENT
 // ============================================
 
@@ -82,7 +105,8 @@ export function ProtectedRoute({
   fallbackPath = '/auth/login',
   showUnauthorized = true,
 }: ProtectedRouteProps) {
-  const { user, profile, isLoading, isAuthenticated } = useAuth()
+  const { user, profile, isLoading, isAuthenticated, permissionMatrix } = useAuth()
+  const can = usePermissionCheck()
   const navigate = useNavigate()
 
   useEffect(() => {
@@ -112,9 +136,17 @@ export function ProtectedRoute({
 
   // Check permission requirements
   if (requiredPermissions.length > 0 && profile) {
+    const results = requiredPermissions.map(can)
+
+    // null = matrix still loading (never for admin)
+    if (results.includes(null)) return <LoadingSpinner />
+    if (permissionMatrix === 'error' && profile.role !== 'admin') {
+      return <PermissionCheckFailed />
+    }
+
     const hasRequiredPermissions = requireAll
-      ? requiredPermissions.every(p => hasPermission(profile.role, p))
-      : requiredPermissions.some(p => hasPermission(profile.role, p))
+      ? results.every(Boolean)
+      : results.some(Boolean)
 
     if (!hasRequiredPermissions) {
       return showUnauthorized ? <UnauthorizedPage /> : null

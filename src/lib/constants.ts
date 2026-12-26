@@ -316,6 +316,7 @@ export const PERMISSION_CATALOG: PermissionGroup[] = [
     permissions: [
       { value: 'ministries.read', label: 'View ministries', description: 'View ministry teams' },
       { value: 'ministries.write', label: 'Manage ministries', description: 'Create and update ministries' },
+      { value: 'ministries.delete', label: 'Delete ministries', description: 'Delete ministry teams' },
     ],
   },
   {

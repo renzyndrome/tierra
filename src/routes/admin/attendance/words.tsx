@@ -24,7 +24,7 @@ import {
   savePropheticSet,
   setPropheticSetArchived,
 } from '../../../server/functions/propheticSets'
-import { hasPermission } from '../../../lib/auth'
+import { usePermissionCheck } from '../../../lib/useLivePermission'
 import type { PropheticWordList } from '../../../lib/propheticWord'
 import type { PropheticWordSetSummary, ServiceType } from '../../../lib/types'
 
@@ -55,9 +55,10 @@ interface Editing {
 }
 
 function PropheticSetsPage() {
-  const { profile, session } = useAuth()
+  const { session } = useAuth()
   const accessToken = session?.access_token
-  const canWrite = profile ? hasPermission(profile.role, 'registration.write') : false
+  const can = usePermissionCheck()
+  const canWrite = can('registration.write') === true
 
   const [sets, setSets] = useState<PropheticWordSetSummary[]>([])
   const [serviceTypes, setServiceTypes] = useState<ServiceType[]>([])
