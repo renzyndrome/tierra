@@ -64,3 +64,46 @@ export function needsCirclePlacement(
 export function isLookupFailure(error: { code?: string } | null | undefined): boolean {
   return Boolean(error) && error?.code !== 'PGRST116'
 }
+
+/** Circle member ids for claim matching. A co-leader does not count: circles have none. */
+export function claimCircleMemberIds(
+  circle: { leader_id: string | null } | null,
+  membershipIds: readonly string[],
+  discipleIds: readonly string[],
+): Set<string> {
+  return new Set([...membershipIds, ...(circle?.leader_id ? [circle.leader_id] : []), ...discipleIds])
+}
+
+/** Only the circle's leader reviews its claims. */
+export function isClaimLeader(memberId: string, circle: { leader_id: string | null } | null): boolean {
+  return circle?.leader_id === memberId
+}
+
+/** A sign-up account with no linked record never creates its own profile. */
+export function claimBlocksOwnProfile(hasClaim: boolean, linkedMemberId: string | null): boolean {
+  return hasClaim && !linkedMemberId
+}
+
+export const CLAIM_ALREADY_RESOLVED = 'Claim already resolved. Reload the list.'
+export const RECORD_LINKED_ELSEWHERE = 'Record already linked to another account.'
+export const ACCOUNT_LINKED_ELSEWHERE = 'Account already linked to another record.'
+
+/** A claim decision holds only when the status update changed exactly one row. */
+export function claimResolveError(updatedRows: number): string | null {
+  return updatedRows === 1 ? null : CLAIM_ALREADY_RESOLVED
+}
+
+/**
+ * Why an account-to-member link must not be written, or null. chosenMemberId is
+ * null when the record does not exist yet.
+ */
+export function claimLinkError(
+  userId: string,
+  chosenMemberId: string | null,
+  accountMemberId: string | null,
+  recordAccountIds: readonly string[],
+): string | null {
+  if (accountMemberId && accountMemberId !== chosenMemberId) return ACCOUNT_LINKED_ELSEWHERE
+  if (recordAccountIds.some((id) => id !== userId)) return RECORD_LINKED_ELSEWHERE
+  return null
+}

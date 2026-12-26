@@ -18,6 +18,7 @@ import {
   type AccountChange,
 } from '../../lib/accountRules'
 import { accountSatelliteId, memberSatelliteId } from '../../lib/profileRules'
+import { claimBlocksOwnProfile } from '../../lib/claimRules'
 import { isResendConfigured, sendInviteEmail } from '../email'
 import { getRoleDisplayName, permissionsForRole } from '../../lib/auth'
 import type { AdminUserListItem, UserInvitation, UserRole } from '../../lib/types'
@@ -599,18 +600,6 @@ export const completeOwnProfile = createServerFn({ method: 'POST' })
     // waiting for their EXISTING member record to be matched. Creating a fresh
     // one here would orphan their imported giving/attendance history — the very
     // duplicate this endpoint used to produce.
-    const { data: pendingClaim } = await admin
-      .from('member_claim_requests')
-      .select('id')
-      .eq('user_id', caller.userId)
-      .eq('status', 'pending')
-      .maybeSingle()
-    if (pendingClaim) {
-      throw new Error(
-        'Member record under review by the circle leader.',
-      )
-    }
-
     const failed = (error: unknown): never => {
       console.error('Error completing profile:', error)
       throw new Error('Profile not saved. Retry.')
@@ -622,6 +611,16 @@ export const completeOwnProfile = createServerFn({ method: 'POST' })
       .eq('id', caller.userId)
       .single()
     if (profileErr) failed(profileErr)
+
+    const { data: claims, error: claimErr } = await admin
+      .from('member_claim_requests')
+      .select('id')
+      .eq('user_id', caller.userId)
+      .limit(1)
+    if (claimErr) failed(claimErr)
+    if (claimBlocksOwnProfile((claims ?? []).length > 0, profile?.member_id ?? null)) {
+      throw new Error('Sign-up under review. A leader or admin completes the link.')
+    }
 
     // Existing values win: the chosen satellite only fills an empty one, and
     // the account scope is only ever set for a member-role account.

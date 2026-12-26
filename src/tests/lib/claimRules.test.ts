@@ -1,7 +1,12 @@
 import { describe, it, expect } from 'vitest'
 import {
   claimAutoLinkMember,
+  claimBlocksOwnProfile,
+  claimCircleMemberIds,
+  claimLinkError,
   claimLinkToRemove,
+  claimResolveError,
+  isClaimLeader,
   isClaimPending,
   isLookupFailure,
   leaderMayConfirm,
@@ -134,5 +139,50 @@ describe('candidateForViewer', () => {
     expect(out.email).toBe('t***@example.com')
     expect(out.phone).toBe('***4567')
     expect(view.email).toBe('test@example.com')
+  })
+})
+
+describe('claim circle and leader', () => {
+  const circle = { leader_id: 'lead', co_leader_id: 'co' }
+
+  it('counts memberships, the leader and disciples, never the co-leader', () => {
+    expect([...claimCircleMemberIds(circle, ['m1'], ['d1'])].sort()).toEqual(['d1', 'lead', 'm1'])
+    expect([...claimCircleMemberIds(null, ['m1'], [])]).toEqual(['m1'])
+  })
+
+  it('treats only the leader as the claim reviewer', () => {
+    expect(isClaimLeader('lead', circle)).toBe(true)
+    expect(isClaimLeader('co', circle)).toBe(false)
+    expect(isClaimLeader('lead', null)).toBe(false)
+  })
+})
+
+describe('claimBlocksOwnProfile', () => {
+  it('blocks a sign-up account with no linked record', () => {
+    expect(claimBlocksOwnProfile(true, null)).toBe(true)
+    expect(claimBlocksOwnProfile(true, 'm1')).toBe(false)
+    expect(claimBlocksOwnProfile(false, null)).toBe(false)
+  })
+})
+
+describe('claimResolveError', () => {
+  it('requires exactly one updated row', () => {
+    expect(claimResolveError(1)).toBeNull()
+    expect(claimResolveError(0)).toBe('Claim already resolved. Reload the list.')
+    expect(claimResolveError(2)).toBe('Claim already resolved. Reload the list.')
+  })
+})
+
+describe('claimLinkError', () => {
+  it('allows an unlinked account or the same record', () => {
+    expect(claimLinkError('u1', 'm1', null, [])).toBeNull()
+    expect(claimLinkError('u1', 'm1', 'm1', ['u1'])).toBeNull()
+  })
+  it('refuses an account linked elsewhere', () => {
+    expect(claimLinkError('u1', 'm1', 'm2', [])).toBe('Account already linked to another record.')
+    expect(claimLinkError('u1', null, 'm2', [])).toBe('Account already linked to another record.')
+  })
+  it('refuses a record held by another account', () => {
+    expect(claimLinkError('u1', 'm1', null, ['u2'])).toBe('Record already linked to another account.')
   })
 })

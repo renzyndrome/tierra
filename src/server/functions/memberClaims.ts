@@ -15,7 +15,7 @@
 //    unguessable signup token + `enabled` flag, exactly like publicCheckIn does
 //    with a QR token. They deliberately reveal nothing about the directory.
 //  - Everything else goes through requireGroupApprover: admin, or a holder of
-//    cell_groups.write, or the circle's own leader/co-leader.
+//    cell_groups.write, or the circle's own leader.
 //
 // A claim NEVER auto-creates a member record — that is what produced duplicate
 // members in the old completeOwnProfile path. Creating one is an explicit
@@ -47,7 +47,13 @@ import {
   type ScoredClaimCandidate,
 } from '../../lib/memberClaim'
 import {
+  CLAIM_ALREADY_RESOLVED,
+  RECORD_LINKED_ELSEWHERE,
+  claimCircleMemberIds,
+  claimLinkError,
   claimLinkToRemove,
+  claimResolveError,
+  isClaimLeader,
   isClaimPending,
   isLookupFailure,
   leaderMayConfirm,
@@ -142,16 +148,12 @@ async function groupMemberIds(admin: AdminClient, cellGroupId: string): Promise<
       .select('member_id')
       .eq('cell_group_id', cellGroupId)
       .eq('is_active', true),
-    admin.from('cell_groups').select('leader_id, co_leader_id').eq('id', cellGroupId).maybeSingle(),
+    admin.from('cell_groups').select('leader_id').eq('id', cellGroupId).maybeSingle(),
   ])
 
-  const ids = new Set<string>()
-  for (const row of (membershipRes.data ?? []) as unknown as { member_id: string }[]) {
-    ids.add(row.member_id)
-  }
-  const g = groupRes.data as unknown as { leader_id: string | null; co_leader_id: string | null } | null
-  if (g?.leader_id) ids.add(g.leader_id)
-  if (g?.co_leader_id) ids.add(g.co_leader_id)
+  const membershipIds = ((membershipRes.data ?? []) as unknown as { member_id: string }[]).map((r) => r.member_id)
+  const g = groupRes.data as unknown as { leader_id: string | null } | null
+  let discipleIds: string[] = []
 
   if (g?.leader_id) {
     const { data: disciples } = await admin
@@ -159,9 +161,9 @@ async function groupMemberIds(admin: AdminClient, cellGroupId: string): Promise<
       .select('id')
       .eq('discipler_id', g.leader_id)
       .eq('is_archived', false)
-    for (const row of (disciples ?? []) as unknown as { id: string }[]) ids.add(row.id)
+    discipleIds = ((disciples ?? []) as unknown as { id: string }[]).map((r) => r.id)
   }
-  return ids
+  return claimCircleMemberIds(g, membershipIds, discipleIds)
 }
 
 /** Member ids that already back an account (never auto-link to these). */
@@ -290,7 +292,7 @@ interface ApproverContext {
 
 /**
  * Authorize an approver action. Admins and cell_groups.write holders can act on
- * any circle; a circle's leader/co-leader can act only on their own.
+ * any circle; a circle's leader can act only on their own.
  *
  * Pass cellGroupId=null to check for global rights only — used when a claim's
  * circle was deleted, so no leader can be identified.
@@ -323,11 +325,10 @@ async function requireGroupApprover(
 
   const { data: group } = await admin
     .from('cell_groups')
-    .select('leader_id, co_leader_id')
+    .select('leader_id')
     .eq('id', cellGroupId)
     .maybeSingle()
-  const g = group as unknown as { leader_id: string | null; co_leader_id: string | null } | null
-  if (!g || (g.leader_id !== memberId && g.co_leader_id !== memberId)) {
+  if (!isClaimLeader(memberId, group as unknown as { leader_id: string | null } | null)) {
     throw new Error('Not the leader of this circle.')
   }
 
@@ -350,32 +351,87 @@ async function loadClaim(admin: AdminClient, claimId: string): Promise<MemberCla
  * account). Mirrors linkAccountToMember in users.ts.
  */
 async function assertMemberUnlinked(admin: AdminClient, memberId: string, userId: string) {
-  const { data: others } = await admin
+  const { data: others, error } = await admin
     .from('user_profiles')
     .select('id')
     .eq('member_id', memberId)
     .neq('id', userId)
-  if (others && others.length > 0) {
-    throw new Error('Member record already linked to another account.')
+  if (error) {
+    console.error('Error checking member links:', error)
+    throw new Error('Account link failed.')
   }
+  if (others && others.length > 0) throw new Error(RECORD_LINKED_ELSEWHERE)
 }
 
-const CLAIM_NOT_PENDING = 'Request already resolved. Reload the page.'
+/** Refuse a link over another record, or to a record another account holds. */
+async function assertClaimLinkable(admin: AdminClient, userId: string, memberId: string | null) {
+  const { data: account, error } = await admin
+    .from('user_profiles')
+    .select('member_id')
+    .eq('id', userId)
+    .maybeSingle()
+  if (error || !account) {
+    console.error('Error reading claim account link:', error)
+    throw new Error('Account link failed.')
+  }
+  const accountMemberId = (account as unknown as { member_id: string | null }).member_id
+  const refused = claimLinkError(userId, memberId, accountMemberId, [])
+  if (refused) throw new Error(refused)
+  if (memberId) await assertMemberUnlinked(admin, memberId, userId)
+}
+
+/** Write the account link only over an empty or identical one. */
+async function writeClaimLink(admin: AdminClient, userId: string, memberId: string): Promise<boolean> {
+  const { data, error } = await admin
+    .from('user_profiles')
+    .update({ member_id: memberId })
+    .eq('id', userId)
+    .or(`member_id.is.null,member_id.eq.${memberId}`)
+    .select('id')
+  if (error) console.error('Error linking claim to member:', error)
+  return !error && data?.length === 1
+}
 
 /**
- * Record the chosen member on a pending claim before the account link is
- * written, so a rejection can tell which link the claim made.
+ * Move a claim out of pending, before any link is written. Throws when the claim
+ * is no longer pending, so one of two concurrent decisions wins.
  */
-async function recordClaimMember(admin: AdminClient, claimId: string, memberId: string) {
-  const { error } = await admin
+async function resolvePendingClaim(
+  admin: AdminClient,
+  claimId: string,
+  fields: {
+    status: ClaimStatus
+    matched_member_id: string | null
+    resolved_by: string
+    note?: string | null
+  },
+) {
+  const { data, error } = await admin
     .from('member_claim_requests')
-    .update({ matched_member_id: memberId })
+    .update({ ...fields, resolved_at: new Date().toISOString() })
     .eq('id', claimId)
     .eq('status', 'pending')
+    .select('id')
   if (error) {
-    console.error('Error recording claim member:', error)
+    console.error('Error updating claim status:', error)
     throw new Error('Request update failed.')
   }
+  const refused = claimResolveError(data?.length ?? 0)
+  if (refused) throw new Error(refused)
+}
+
+/** Return a claim to the queue after a failed step. Logged only. */
+async function reopenClaim(admin: AdminClient, claim: MemberClaimRequest) {
+  const { error } = await admin
+    .from('member_claim_requests')
+    .update({
+      status: 'pending',
+      matched_member_id: claim.matched_member_id,
+      resolved_by: null,
+      resolved_at: null,
+    })
+    .eq('id', claim.id)
+  if (error) console.error('Error reopening claim:', error)
 }
 
 /** Remove the account link made by this claim, if one is in place. */
@@ -621,7 +677,7 @@ export const submitClaimSignup = createServerFn({ method: 'POST' })
 // ============================================
 
 /**
- * Circles the caller may run a sign-up link for. Leaders/co-leaders see their
+ * Circles the caller may run a sign-up link for. Leaders see their
  * own; admins and cell_groups.write holders see every active circle.
  * Lazily creates the signup-link row for circles added after the migration.
  */
@@ -647,7 +703,7 @@ export const getMyLedGroups = createServerFn({ method: 'POST' })
       const memberId = await getCallerMemberId(admin, caller.userId)
       // Not linked yet -> leads nothing we can prove. The UI explains this.
       if (!memberId) return []
-      query = query.or(`leader_id.eq.${memberId},co_leader_id.eq.${memberId}`)
+      query = query.eq('leader_id', memberId)
     }
 
     const { data: groups, error } = await query
@@ -896,7 +952,7 @@ export const confirmClaim = createServerFn({ method: 'POST' })
     const admin = createServerAdminClient()
     const claim = await loadClaim(admin, data.claimId)
     const approver = await requireGroupApprover(data.accessToken, claim.cell_group_id)
-    if (!isClaimPending(claim.status)) throw new Error(CLAIM_NOT_PENDING)
+    if (!isClaimPending(claim.status)) throw new Error(CLAIM_ALREADY_RESOLVED)
 
     if (!approver.global) {
       const { candidates } = await scoreSubmission(
@@ -921,15 +977,15 @@ export const confirmClaim = createServerFn({ method: 'POST' })
       .maybeSingle()
     if (!member) throw new Error('Member record not found.')
 
-    await assertMemberUnlinked(admin, data.memberId, claim.user_id)
-    await recordClaimMember(admin, data.claimId, data.memberId)
+    await assertClaimLinkable(admin, claim.user_id, data.memberId)
+    await resolvePendingClaim(admin, data.claimId, {
+      status: 'confirmed',
+      matched_member_id: data.memberId,
+      resolved_by: approver.userId,
+    })
 
-    const { error: linkErr } = await admin
-      .from('user_profiles')
-      .update({ member_id: data.memberId })
-      .eq('id', claim.user_id)
-    if (linkErr) {
-      console.error('Error linking claim to member:', linkErr)
+    if (!(await writeClaimLink(admin, claim.user_id, data.memberId))) {
+      await reopenClaim(admin, claim)
       throw new Error('Account link failed.')
     }
 
@@ -944,20 +1000,12 @@ export const confirmClaim = createServerFn({ method: 'POST' })
     const enroll = await enrollInAgapayIfEligible(admin, data.memberId, approver.userId, 'circle sign-up')
     circleNote = withAgapayEnrollNote(circleNote, enroll === 'failed')
 
+    // Logged only: the claim is confirmed and the account linked.
     const { error } = await admin
       .from('member_claim_requests')
-      .update({
-        status: 'confirmed',
-        matched_member_id: data.memberId,
-        resolved_by: approver.userId,
-        resolved_at: new Date().toISOString(),
-        note: circleNote,
-      })
+      .update({ note: circleNote })
       .eq('id', data.claimId)
-    if (error) {
-      console.error('Error updating claim status:', error)
-      throw new Error('Account linked. Request status update failed.')
-    }
+    if (error) console.error('Error saving claim note:', error)
     return { success: true, circleNote }
   })
 
@@ -982,7 +1030,7 @@ export const createMemberFromClaim = createServerFn({ method: 'POST' })
     const admin = createServerAdminClient()
     const claim = await loadClaim(admin, data.claimId)
     const approver = await requireGroupApprover(data.accessToken, claim.cell_group_id)
-    if (!isClaimPending(claim.status)) throw new Error(CLAIM_NOT_PENDING)
+    if (!isClaimPending(claim.status)) throw new Error(CLAIM_ALREADY_RESOLVED)
 
     let satelliteId = data.satelliteId ?? null
     if (!satelliteId && claim.cell_group_id) {
@@ -993,6 +1041,14 @@ export const createMemberFromClaim = createServerFn({ method: 'POST' })
         .maybeSingle()
       satelliteId = (group as unknown as { satellite_id: string | null } | null)?.satellite_id ?? null
     }
+
+    await assertClaimLinkable(admin, claim.user_id, null)
+    // Claimed before the insert, so a concurrent decision creates no record.
+    await resolvePendingClaim(admin, data.claimId, {
+      status: 'new_member',
+      matched_member_id: null,
+      resolved_by: approver.userId,
+    })
 
     const { data: member, error: memErr } = await admin
       .from('members')
@@ -1012,6 +1068,7 @@ export const createMemberFromClaim = createServerFn({ method: 'POST' })
       .single()
     if (memErr) {
       console.error('Error creating member from claim:', memErr)
+      await reopenClaim(admin, claim)
       // members.email is UNIQUE — a collision means the record already exists.
       if (memErr.code === '23505') {
         throw new Error(
@@ -1022,14 +1079,9 @@ export const createMemberFromClaim = createServerFn({ method: 'POST' })
     }
 
     const memberId = member.id as string
-    await recordClaimMember(admin, data.claimId, memberId)
-
-    const { error: linkErr } = await admin
-      .from('user_profiles')
-      .update({ member_id: memberId })
-      .eq('id', claim.user_id)
-    if (linkErr) {
-      console.error('Error linking new member to claim account:', linkErr)
+    if (!(await writeClaimLink(admin, claim.user_id, memberId))) {
+      // The record exists: back in the queue with it, ready to link.
+      await reopenClaim(admin, { ...claim, matched_member_id: memberId })
       throw new Error('Member record created. Account link failed.')
     }
 
@@ -1044,13 +1096,7 @@ export const createMemberFromClaim = createServerFn({ method: 'POST' })
 
     const { error: statusErr } = await admin
       .from('member_claim_requests')
-      .update({
-        status: 'new_member',
-        matched_member_id: memberId,
-        resolved_by: approver.userId,
-        resolved_at: new Date().toISOString(),
-        note: circleNote,
-      })
+      .update({ matched_member_id: memberId, note: circleNote })
       .eq('id', data.claimId)
     // Logged only: the member and the account link already exist.
     if (statusErr) console.error('Error updating claim status after member create:', statusErr)
@@ -1076,23 +1122,19 @@ export const rejectClaim = createServerFn({ method: 'POST' })
     const admin = createServerAdminClient()
     const claim = await loadClaim(admin, data.claimId)
     const approver = await requireGroupApprover(data.accessToken, claim.cell_group_id)
-    if (!isClaimPending(claim.status)) throw new Error(CLAIM_NOT_PENDING)
+    if (!isClaimPending(claim.status)) throw new Error(CLAIM_ALREADY_RESOLVED)
 
-    await removeClaimLink(admin, claim)
-
-    const { error } = await admin
-      .from('member_claim_requests')
-      .update({
-        status: 'rejected',
-        matched_member_id: null,
-        note: data.note ?? null,
-        resolved_by: approver.userId,
-        resolved_at: new Date().toISOString(),
-      })
-      .eq('id', data.claimId)
-    if (error) {
-      console.error('Error rejecting claim:', error)
-      throw new Error('Request update failed.')
+    await resolvePendingClaim(admin, data.claimId, {
+      status: 'rejected',
+      matched_member_id: null,
+      note: data.note ?? null,
+      resolved_by: approver.userId,
+    })
+    try {
+      await removeClaimLink(admin, claim)
+    } catch (err) {
+      await reopenClaim(admin, claim)
+      throw err
     }
     return { success: true }
   })
@@ -1228,7 +1270,7 @@ export const addSignupToCircle = createServerFn({ method: 'POST' })
     const approver = await requireGroupApprover(data.accessToken, claim.cell_group_id)
     const memberId = claim.matched_member_id
     if (claim.status !== 'auto_linked' || !claim.cell_group_id || !memberId) {
-      throw new Error(CLAIM_NOT_PENDING)
+      throw new Error(CLAIM_ALREADY_RESOLVED)
     }
 
     const { data: profile } = await admin

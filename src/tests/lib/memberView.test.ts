@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { givingTotalFor, hasNoMemberAccess, toMemberView, toMemberViews } from '../../lib/memberView'
+import { givingTotalFor, hasNoMemberAccess, toCircleListView, toCircleView, toMemberView, toMemberViews } from '../../lib/memberView'
 
 const row = {
   id: 'm1',
@@ -67,5 +67,40 @@ describe('givingTotalFor', () => {
     expect(givingTotalFor(true, 100)).toBe(100)
     expect(givingTotalFor(true, undefined)).toBe(0)
     expect(givingTotalFor(false, 100)).toBeNull()
+  })
+})
+
+describe('circle views', () => {
+  const person = { id: 'm2', name: 'Other', photo_url: null, phone: 'x', email: 'x@example.test' }
+  const group = {
+    id: 'g1',
+    name: 'Circle',
+    meeting_location: 'x',
+    leader: { ...person },
+    co_leader: null,
+    members: [{ id: 'row1', role: 'member', member: { ...person, discipleship_stage: 'Newbie' } }],
+  }
+  const linked = { canReadAll: false, ownMemberId: 'm9' }
+
+  it('keeps everything with members.read', () => {
+    const access = { canReadAll: true, ownMemberId: null }
+    expect(toCircleView(group, access)).toBe(group)
+    expect(toCircleListView([group], access)[0]).toBe(group)
+  })
+
+  it('limits leader and members and omits the location otherwise', () => {
+    const view = toCircleView(group, linked)
+    expect(view).not.toHaveProperty('meeting_location')
+    expect(view.leader).toEqual({ id: 'm2', name: 'Other', photo_url: null })
+    expect(view.co_leader).toBeNull()
+    expect(view.members[0]).toEqual({ id: 'row1', role: 'member', member: { id: 'm2', name: 'Other', photo_url: null } })
+    expect(group.leader).toHaveProperty('phone')
+    expect(toCircleListView([group], linked)[0]).not.toHaveProperty('meeting_location')
+  })
+
+  it('shows no people to an unlinked account', () => {
+    const view = toCircleView(group, { canReadAll: false, ownMemberId: null })
+    expect(view.leader).toBeNull()
+    expect(view.members).toEqual([])
   })
 })
