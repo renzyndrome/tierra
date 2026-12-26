@@ -9,6 +9,7 @@
 // is delegated to nameMatchConfidence — the same engine the attendance check-in
 // queue uses — so both flows rank names the same way.
 
+import { claimAutoLinkMember } from './claimRules'
 import { nameMatchConfidence, normalizePhone } from './nameMatch'
 
 export interface ClaimSubmission {
@@ -57,13 +58,6 @@ export interface ClaimResolution {
   autoMember: ClaimCandidateMember | null
   candidates: ScoredClaimCandidate[]
 }
-
-/**
- * Score at/above which a claim is trusted enough to link without human review.
- * Matches AUTO_MATCH_CONFIDENCE in nameMatch.ts on purpose — one threshold for
- * "confident enough" across the app.
- */
-export const CLAIM_AUTO_THRESHOLD = 0.9
 
 /** Below this a candidate isn't worth showing an approver at all. */
 export const CLAIM_SHOW_THRESHOLD = 0.3
@@ -148,10 +142,9 @@ export function scoreClaimCandidate(
 /**
  * Decide what happens to a claim.
  *
- * Auto-links ONLY when exactly one candidate clears CLAIM_AUTO_THRESHOLD and
- * that member isn't already backing another account. Ties (e.g. a father and son
- * with the same name in the same circle) deliberately stay pending — guessing
- * would hand someone else's giving history to the wrong person.
+ * Auto-links ONLY on an email match (claimAutoLinkMember): the confirmation
+ * link goes to that address, so the account is usable only by its owner. The
+ * score orders the review list and never links by itself.
  *
  * Everything else returns `pending` with the candidates worth showing, best
  * first, so a leader can pick in one tap.
@@ -166,15 +159,14 @@ export function resolveClaim(
     return { member, score, reasons, alreadyLinked: ctx.linkedMemberIds.has(member.id) }
   })
 
-  const confident = scored.filter((c) => c.score >= CLAIM_AUTO_THRESHOLD && !c.alreadyLinked)
-
   const candidates = scored
     .filter((c) => c.score >= CLAIM_SHOW_THRESHOLD)
     .sort((a, b) => b.score - a.score || a.member.name.localeCompare(b.member.name))
     .slice(0, CLAIM_MAX_CANDIDATES)
 
-  if (confident.length === 1) {
-    return { decision: 'auto', autoMember: confident[0].member, candidates }
+  const autoMember = claimAutoLinkMember(submission.email, members, ctx.linkedMemberIds)
+  if (autoMember) {
+    return { decision: 'auto', autoMember, candidates }
   }
 
   return { decision: 'pending', autoMember: null, candidates }

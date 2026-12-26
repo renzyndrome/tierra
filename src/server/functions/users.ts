@@ -7,7 +7,8 @@ import { z } from 'zod'
 import { createServerAdminClient } from '../../lib/supabase'
 import { readCountedRows } from '../../lib/financeLedger'
 import { toSafeSearchTerm } from '../../lib/searchTerm'
-import { requirePermission, getCaller, getPermissionMatrix, type CallerContext } from './_authGuard'
+import { requirePermission, getCaller, getPermissionMatrix, callerHasPermission, type CallerContext } from './_authGuard'
+import { givingTotalFor } from '../../lib/memberView'
 import {
   INVITE_EMAIL_FAILED,
   accountChangeError,
@@ -17,6 +18,7 @@ import {
   type AccountChange,
 } from '../../lib/accountRules'
 import { accountSatelliteId, memberSatelliteId } from '../../lib/profileRules'
+import { claimBlocksOwnProfile } from '../../lib/claimRules'
 import { isResendConfigured, sendInviteEmail } from '../email'
 import { getRoleDisplayName, permissionsForRole } from '../../lib/auth'
 import type { AdminUserListItem, UserInvitation, UserRole } from '../../lib/types'
@@ -598,18 +600,6 @@ export const completeOwnProfile = createServerFn({ method: 'POST' })
     // waiting for their EXISTING member record to be matched. Creating a fresh
     // one here would orphan their imported giving/attendance history — the very
     // duplicate this endpoint used to produce.
-    const { data: pendingClaim } = await admin
-      .from('member_claim_requests')
-      .select('id')
-      .eq('user_id', caller.userId)
-      .eq('status', 'pending')
-      .maybeSingle()
-    if (pendingClaim) {
-      throw new Error(
-        'Member record under review by the circle leader.',
-      )
-    }
-
     const failed = (error: unknown): never => {
       console.error('Error completing profile:', error)
       throw new Error('Profile not saved. Retry.')
@@ -621,6 +611,16 @@ export const completeOwnProfile = createServerFn({ method: 'POST' })
       .eq('id', caller.userId)
       .single()
     if (profileErr) failed(profileErr)
+
+    const { data: claims, error: claimErr } = await admin
+      .from('member_claim_requests')
+      .select('id')
+      .eq('user_id', caller.userId)
+      .limit(1)
+    if (claimErr) failed(claimErr)
+    if (claimBlocksOwnProfile((claims ?? []).length > 0, profile?.member_id ?? null)) {
+      throw new Error('Sign-up under review. A leader or admin completes the link.')
+    }
 
     // Existing values win: the chosen satellite only fills an empty one, and
     // the account scope is only ever set for a member-role account.
@@ -746,7 +746,8 @@ export interface LinkableMember {
   name: string
   email: string | null
   satellite_name: string | null
-  giving_total: number
+  /** null without finances.read. */
+  giving_total: number | null
   already_linked: boolean
 }
 
@@ -766,7 +767,8 @@ export const searchLinkableMembers = createServerFn({ method: 'POST' })
     searchLinkableMembersSchema.parse(input),
   )
   .handler(async ({ data }): Promise<LinkableMember[]> => {
-    await requirePermission(data.accessToken, 'users.manage')
+    const caller = await requirePermission(data.accessToken, 'users.manage')
+    const canReadFinances = await callerHasPermission(caller, 'finances.read')
     const admin = createServerAdminClient()
     const term = toSafeSearchTerm(data.query)
     if (!term) return []
@@ -794,13 +796,16 @@ export const searchLinkableMembers = createServerFn({ method: 'POST' })
 
     // Giving totals (income only) + existing account links, in parallel.
     const [txRes, linkRes] = await Promise.all([
-      readCountedRows<{ member_id: string; amount: number | string }>(() =>
-        admin
-          .from('financial_transactions')
-          .select('member_id, amount')
-          .eq('transaction_type', 'income')
-          .in('member_id', ids),
-      ),
+      // Amounts are read only for a finances.read caller.
+      canReadFinances
+        ? readCountedRows<{ member_id: string; amount: number | string }>(() =>
+            admin
+              .from('financial_transactions')
+              .select('member_id, amount')
+              .eq('transaction_type', 'income')
+              .in('member_id', ids),
+          )
+        : Promise.resolve({ rows: [] as { member_id: string; amount: number | string }[], error: null }),
       admin.from('user_profiles').select('member_id').in('member_id', ids),
     ])
 
@@ -820,7 +825,7 @@ export const searchLinkableMembers = createServerFn({ method: 'POST' })
       name: m.name,
       email: m.email,
       satellite_name: m.satellite?.name ?? null,
-      giving_total: givingByMember.get(m.id) ?? 0,
+      giving_total: givingTotalFor(canReadFinances, givingByMember.get(m.id)),
       already_linked: linkedSet.has(m.id),
     }))
   })

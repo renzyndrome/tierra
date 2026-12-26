@@ -91,7 +91,7 @@ export function ResolveCheckinDialog({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [archiveDuplicate, setArchiveDuplicate] = useState(true)
-  const [saveEmail, setSaveEmail] = useState(true)
+  const [saveEmail, setSaveEmail] = useState(false)
   const { suggestions } = useMemberSuggestions(accessToken, query)
   // Suggested matches from the queue are already listed above the search.
   const listedIds = new Set(candidates.map((c) => c.id))

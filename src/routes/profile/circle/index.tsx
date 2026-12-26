@@ -17,6 +17,9 @@ import {
   confirmClaim,
   createMemberFromClaim,
   rejectClaim,
+  getUnplacedSignups,
+  addSignupToCircle,
+  type UnplacedSignup,
 } from '../../../server/functions/memberClaims'
 import type { ClaimQueueItem, LedCircle } from '../../../lib/types'
 
@@ -33,6 +36,8 @@ function MyCirclePage() {
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [queue, setQueue] = useState<ClaimQueueItem[]>([])
   const [queueLoading, setQueueLoading] = useState(false)
+  // Auto-linked sign-ups still outside the selected circle.
+  const [unplaced, setUnplaced] = useState<UnplacedSignup[]>([])
   const [error, setError] = useState('')
   // Circle placement note from the last confirm or create, e.g. a refusal.
   const [notice, setNotice] = useState('')
@@ -79,16 +84,30 @@ function MyCirclePage() {
     }
   }, [accessToken, selectedId, showResolved])
 
+  const loadUnplaced = useCallback(async () => {
+    setUnplaced([])
+    if (!accessToken || !selectedId) return
+    try {
+      setUnplaced(await getUnplacedSignups({ data: { accessToken, cellGroupId: selectedId } }))
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Linked sign-ups failed to load. Retry.')
+    }
+  }, [accessToken, selectedId])
+
   useEffect(() => {
     loadCircles()
   }, [loadCircles])
+
+  useEffect(() => {
+    loadUnplaced()
+  }, [loadUnplaced])
 
   useEffect(() => {
     loadQueue()
   }, [loadQueue])
 
   const refresh = async () => {
-    await Promise.all([loadCircles(), loadQueue()])
+    await Promise.all([loadCircles(), loadQueue(), loadUnplaced()])
   }
 
   const withBusy = async (claimId: string, fn: () => Promise<unknown>) => {
@@ -261,6 +280,34 @@ function MyCirclePage() {
                     </button>
                   )}
                 </div>
+              </section>
+            )}
+
+            {unplaced.length > 0 && (
+              <section>
+                <h2 className="text-lg font-semibold text-gray-900 mb-3">Linked, not in circle</h2>
+                <ul className="bg-white rounded-xl border border-gray-200 divide-y divide-gray-100">
+                  {unplaced.map((s) => (
+                    <li key={s.claimId} className="flex flex-wrap items-center justify-between gap-3 p-4">
+                      <span className="min-w-0 font-medium text-gray-900 break-words">{s.memberName}</span>
+                      <button
+                        type="button"
+                        disabled={busyClaimId === s.claimId}
+                        onClick={() =>
+                          withBusy(s.claimId, async () => {
+                            const res = await addSignupToCircle({
+                              data: { accessToken: accessToken!, claimId: s.claimId },
+                            })
+                            if (res.circleNote) setNotice(res.circleNote)
+                          })
+                        }
+                        className="shrink-0 min-h-11 px-4 py-2.5 text-sm font-semibold bg-[#8B1538] hover:bg-[#6B0F2B] disabled:opacity-60 text-white rounded-lg"
+                      >
+                        Add to circle
+                      </button>
+                    </li>
+                  ))}
+                </ul>
               </section>
             )}
 

@@ -100,6 +100,12 @@ function AdminDashboard() {
   // Sent with every guarded server function call ('' fails the server guard).
   const accessToken = session?.access_token ?? ''
 
+  // The member role has no admin area: its home is the profile page.
+  const isMemberRole = profile?.role === 'member'
+  useEffect(() => {
+    if (isMemberRole) navigate({ to: '/profile' })
+  }, [isMemberRole, navigate])
+
   // The auth context carries only the user_profiles row (role, member_id), not
   // the member record — so fetch the signed-in user's own name for the header.
   // Readable by any authenticated role under the members_read_auth policy.
