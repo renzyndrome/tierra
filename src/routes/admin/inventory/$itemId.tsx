@@ -5,7 +5,7 @@ import { createFileRoute, Link } from '@tanstack/react-router'
 import { useState, useEffect, useCallback } from 'react'
 import { useAuth } from '../../../components/AuthProvider'
 import { AdminRoute } from '../../../components/ProtectedRoute'
-import { hasPermission } from '../../../lib/auth'
+import { usePermissionCheck } from '../../../lib/useLivePermission'
 import { churchToday } from '../../../lib/sessionSchedule'
 import { getInventoryItem } from '../../../server/functions/inventory'
 import {
@@ -65,9 +65,10 @@ function todayISO(): string {
 
 function InventoryItemDetail() {
   const { itemId } = Route.useParams()
-  const { session, profile } = useAuth()
+  const { session } = useAuth()
   const accessToken = session?.access_token
-  const canWrite = profile ? hasPermission(profile.role, 'inventory.write') : false
+  const can = usePermissionCheck()
+  const canWrite = can('inventory.write') === true
 
   const [item, setItem] = useState<InventoryItem | null>(null)
   const [logs, setLogs] = useState<InventoryMaintenanceLog[]>([])

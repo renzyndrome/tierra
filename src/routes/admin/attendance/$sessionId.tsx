@@ -25,7 +25,7 @@ import {
   setSessionOpen,
   deleteSession,
 } from '../../../server/functions/attendance'
-import { hasPermission } from '../../../lib/auth'
+import { usePermissionCheck } from '../../../lib/useLivePermission'
 import { autoCloseDate } from '../../../lib/sessionSchedule'
 import { asWordList } from '../../../lib/propheticWord'
 import {
@@ -101,10 +101,11 @@ function StatusBadge({ status }: { status: string }) {
 function SessionDetail() {
   const { sessionId } = Route.useParams()
   const navigate = useNavigate()
-  const { profile, session } = useAuth()
+  const { session } = useAuth()
   const accessToken = session?.access_token
-  const canWrite = profile ? hasPermission(profile.role, 'registration.write') : false
-  const canEditMembers = profile ? hasPermission(profile.role, 'members.write') : false
+  const can = usePermissionCheck()
+  const canWrite = can('registration.write') === true
+  const canEditMembers = can('members.write') === true
 
   const [info, setInfo] = useState<ServiceSessionWithRelations | null>(null)
   const [checkins, setCheckins] = useState<AttendanceRecordWithMember[]>([])

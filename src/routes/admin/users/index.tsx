@@ -23,7 +23,10 @@ import { getSatellites } from '../../../server/functions/satellites'
 import { getAllMinistries } from '../../../server/functions/ministries'
 import type { AdminUserListItem, UserInvitation, UserRole, SatelliteRow } from '../../../lib/types'
 import { ASSIGNABLE_ROLES } from '../../../lib/constants'
-import { hasPermission, getRoleDisplayName, getRoleBadgeColor, getRoleDescription } from '../../../lib/auth'
+import { canManageAccount, grantableRoles } from '../../../lib/accountRules'
+import { getRoleDisplayName, getRoleBadgeColor, getRoleDescription } from '../../../lib/auth'
+import { usePermissionCheck } from '../../../lib/useLivePermission'
+import { PermissionCheckFailed } from '../../../components/ProtectedRoute'
 import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/card'
 import { Button } from '../../../components/ui/button'
 import { Input } from '../../../components/ui/input'
@@ -53,9 +56,10 @@ function RoleBadge({ role }: { role: UserRole }) {
 
 function UsersPage() {
   const navigate = useNavigate()
-  const { profile, session, isAuthenticated, isLoading: authLoading } = useAuth()
+  const { profile, session, isAuthenticated, isLoading: authLoading, permissionMatrix } = useAuth()
   const accessToken = session?.access_token
-  const canManage = profile ? hasPermission(profile.role, 'users.manage') : false
+  const manageCheck = usePermissionCheck()('users.manage')
+  const canManage = manageCheck === true
 
   const [users, setUsers] = useState<AdminUserListItem[]>([])
   const [invitations, setInvitations] = useState<UserInvitation[]>([])
@@ -310,7 +314,7 @@ function UsersPage() {
     }
   }
 
-  if (authLoading) {
+  if (authLoading || (profile && manageCheck === null)) {
     return (
       <div className="min-h-screen flex items-center justify-center">
         <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-[#8B1538]" />
@@ -318,6 +322,8 @@ function UsersPage() {
     )
   }
   if (!isAuthenticated) return null
+
+  if (permissionMatrix === 'error' && profile?.role !== 'admin') return <PermissionCheckFailed />
 
   if (!canManage) {
     return (
@@ -338,6 +344,9 @@ function UsersPage() {
   const pendingInvites = invitations.filter((i) => i.status === 'pending')
   // Emails with an outstanding invite — their account exists but isn't accepted yet.
   const pendingEmails = new Set(pendingInvites.map((i) => i.email.toLowerCase()))
+  // Controls the server refuses are hidden or disabled.
+  const callerRole = profile!.role
+  const roleOptions = grantableRoles(callerRole, ASSIGNABLE_ROLES)
 
   return (
     <div className="min-h-screen bg-gray-50">
@@ -394,9 +403,11 @@ function UsersPage() {
                           {u.member_name ? (
                             <>
                               <span className="text-gray-500">Linked: {u.member_name}</span>
-                              <button onClick={() => openLink(u)} className="ml-2 text-[#8B1538] hover:underline">Change</button>
+                              {canManageAccount(callerRole, u.role) && (
+                                <button onClick={() => openLink(u)} className="ml-2 text-[#8B1538] hover:underline">Change</button>
+                              )}
                             </>
-                          ) : (
+                          ) : canManageAccount(callerRole, u.role) && (
                             <button onClick={() => openLink(u)} className="text-amber-600 hover:underline">
                               Link member record
                             </button>
@@ -426,16 +437,20 @@ function UsersPage() {
                       </TableCell>
                       <TableCell className="text-right">
                         <div className="flex items-center justify-end gap-3">
-                          <button onClick={() => openEdit(u)} className="text-sm text-[#8B1538] hover:underline">Edit role</button>
-                          <Switch checked={u.is_active} onCheckedChange={() => handleToggleActive(u)} disabled={rowBusyId === u.id} />
-                          <button
-                            onClick={() => { setUserToDelete(u); setDeleteError('') }}
-                            disabled={u.id === profile?.id}
-                            title={u.id === profile?.id ? "You can't remove your own account" : 'Remove user'}
-                            className="text-sm text-red-600 hover:underline disabled:text-gray-300 disabled:no-underline"
-                          >
-                            Remove
-                          </button>
+                          {canManageAccount(callerRole, u.role) && (
+                            <>
+                              <button onClick={() => openEdit(u)} className="text-sm text-[#8B1538] hover:underline">Edit role</button>
+                              <Switch checked={u.is_active} onCheckedChange={() => handleToggleActive(u)} disabled={rowBusyId === u.id || u.id === profile?.id} />
+                              <button
+                                onClick={() => { setUserToDelete(u); setDeleteError('') }}
+                                disabled={u.id === profile?.id}
+                                title={u.id === profile?.id ? "You can't remove your own account" : 'Remove user'}
+                                className="text-sm text-red-600 hover:underline disabled:text-gray-300 disabled:no-underline"
+                              >
+                                Remove
+                              </button>
+                            </>
+                          )}
                         </div>
                       </TableCell>
                     </TableRow>
@@ -469,10 +484,12 @@ function UsersPage() {
                       <TableCell><RoleBadge role={inv.role} /></TableCell>
                       <TableCell className="text-sm text-gray-600">{new Date(inv.created_at).toLocaleDateString()}</TableCell>
                       <TableCell className="text-right">
-                        <div className="flex items-center justify-end gap-3">
-                          <button onClick={() => handleResend(inv)} disabled={rowBusyId === inv.id} className="text-sm text-[#8B1538] hover:underline">Resend</button>
-                          <button onClick={() => handleRevoke(inv)} disabled={rowBusyId === inv.id} className="text-sm text-red-600 hover:underline">Revoke</button>
-                        </div>
+                        {canManageAccount(callerRole, inv.role) && (
+                          <div className="flex items-center justify-end gap-3">
+                            <button onClick={() => handleResend(inv)} disabled={rowBusyId === inv.id} className="text-sm text-[#8B1538] hover:underline">Resend</button>
+                            <button onClick={() => handleRevoke(inv)} disabled={rowBusyId === inv.id} className="text-sm text-red-600 hover:underline">Revoke</button>
+                          </div>
+                        )}
                       </TableCell>
                     </TableRow>
                   ))}
@@ -498,7 +515,7 @@ function UsersPage() {
             <div className="space-y-1">
               <Label htmlFor="invite-role">Role</Label>
               <select id="invite-role" value={inviteRole} onChange={(e) => setInviteRole(e.target.value as UserRole)} className="w-full border rounded-md h-10 px-3 text-sm">
-                {ASSIGNABLE_ROLES.map((r) => (
+                {roleOptions.map((r) => (
                   <option key={r} value={r}>{getRoleDisplayName(r)}</option>
                 ))}
               </select>
@@ -562,8 +579,8 @@ function UsersPage() {
           <form onSubmit={handleUpdateRole} className="space-y-4">
             <div className="space-y-1">
               <Label htmlFor="edit-role">Role</Label>
-              <select id="edit-role" value={editRole} onChange={(e) => setEditRole(e.target.value as UserRole)} className="w-full border rounded-md h-10 px-3 text-sm">
-                {ASSIGNABLE_ROLES.map((r) => (
+              <select id="edit-role" value={editRole} disabled={editingUser?.id === profile?.id} onChange={(e) => setEditRole(e.target.value as UserRole)} className="w-full border rounded-md h-10 px-3 text-sm">
+                {roleOptions.map((r) => (
                   <option key={r} value={r}>{getRoleDisplayName(r)}</option>
                 ))}
               </select>

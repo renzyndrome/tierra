@@ -6,6 +6,8 @@ import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
 import { createServerAdminClient } from '../../lib/supabase'
 import { requirePermission } from './_authGuard'
+import { financePinClearError } from '../../lib/accountRules'
+import type { UserRole } from '../../lib/types'
 import { hashFinancePin, verifyFinancePinHash } from '../financePin'
 import { FINANCE_PIN_MIN_LENGTH, FINANCE_PIN_MAX_LENGTH } from '../../lib/constants'
 
@@ -100,8 +102,17 @@ export const clearFinancePin = createServerFn({ method: 'POST' })
     z.object({ accessToken: z.string(), userId: z.string().uuid() }).parse(input),
   )
   .handler(async ({ data }) => {
-    await requirePermission(data.accessToken, 'users.manage')
+    const caller = await requirePermission(data.accessToken, 'users.manage')
     const admin = createServerAdminClient()
+    const { data: target, error: targetErr } = await admin
+      .from('user_profiles')
+      .select('role')
+      .eq('id', data.userId)
+      .maybeSingle()
+    if (targetErr) throw new Error('Account check failed. Retry.')
+    const refusal = financePinClearError(caller.role, (target?.role as UserRole | undefined) ?? null)
+    if (refusal) throw new Error(refusal)
+
     const { error } = await admin.from('user_finance_pins').delete().eq('user_id', data.userId)
     if (error) throw new Error('Failed to reset finance PIN')
     return { success: true }

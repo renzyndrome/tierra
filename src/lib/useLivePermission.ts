@@ -1,19 +1,14 @@
 // Whether the signed-in caller holds a permission, by the live role ->
 // permission matrix (the role_permissions table, which the server guards
-// read; editable in Admin -> Manage Roles). A failed matrix read falls back
-// to the code defaults (ROLE_PERMISSIONS), like the admin dashboard tabs.
-//
-// For forms that call a second guarded server function as a side step (the
-// member form's Quest Circle field needs cell_groups.write): hiding the step
-// when the caller lacks the permission keeps a save from half-failing.
+// read; editable in Admin -> Manage Roles). AuthProvider loads the matrix
+// once for the whole app. A failed read denies, as the server guard does.
 
-import { useEffect, useState } from 'react'
-import { getRolePermissions } from '../server/functions/rolePermissions'
-import { hasPermission, type PermissionMatrix } from './auth'
+import { useCallback } from 'react'
+import { useAuth } from '../components/AuthProvider'
+import { hasPermission, type LiveMatrixState } from './auth'
 import type { Permission, UserRole } from './types'
 
-/** The matrix once loaded, 'fallback' after a failed read, null while loading. */
-export type LiveMatrixState = PermissionMatrix | 'fallback' | null
+export type { LiveMatrixState }
 
 /**
  * true or false once the role and the matrix are known; null while either
@@ -27,32 +22,29 @@ export function livePermission(
 ): boolean | null {
   if (role === 'admin') return true
   if (!role || matrix === null) return null
-  return hasPermission(role, permission, matrix === 'fallback' ? undefined : matrix)
+  if (matrix === 'error') return false
+  return hasPermission(role, permission, matrix)
 }
 
-/** livePermission for the caller, loading the matrix with their access token. */
+/** livePermission for the signed-in caller, for any number of permissions. */
+export function usePermissionCheck(): (permission: Permission) => boolean | null {
+  const { profile, permissionMatrix } = useAuth()
+  const role = profile?.role
+  return useCallback(
+    (permission: Permission) => livePermission(role, permission, permissionMatrix),
+    [role, permissionMatrix],
+  )
+}
+
+/**
+ * livePermission for one permission and a given role. The token argument is
+ * unused: AuthProvider loads the matrix.
+ */
 export function useLivePermission(
-  accessToken: string | undefined,
+  _accessToken: string | undefined,
   role: UserRole | null | undefined,
   permission: Permission,
 ): boolean | null {
-  const [matrix, setMatrix] = useState<LiveMatrixState>(null)
-
-  useEffect(() => {
-    if (!accessToken) return
-    let cancelled = false
-    getRolePermissions({ data: { accessToken } })
-      .then((m) => {
-        if (!cancelled) setMatrix(m)
-      })
-      .catch((err) => {
-        console.error('Error loading role permissions:', err)
-        if (!cancelled) setMatrix('fallback')
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [accessToken])
-
-  return livePermission(role, permission, matrix)
+  const { permissionMatrix } = useAuth()
+  return livePermission(role, permission, permissionMatrix)
 }

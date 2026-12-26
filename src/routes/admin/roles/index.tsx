@@ -7,7 +7,10 @@ import { useState, useEffect, useCallback } from 'react'
 import { useAuth } from '../../../components/AuthProvider'
 import { getRolePermissions, toggleRolePermission } from '../../../server/functions/rolePermissions'
 import { PERMISSION_CATALOG } from '../../../lib/constants'
-import { ROLE_ORDER, hasPermission, getRoleDisplayName, getRoleDescription } from '../../../lib/auth'
+import { matrixChangeError } from '../../../lib/accountRules'
+import { ROLE_ORDER, getRoleDisplayName, getRoleDescription } from '../../../lib/auth'
+import { usePermissionCheck } from '../../../lib/useLivePermission'
+import { PermissionCheckFailed } from '../../../components/ProtectedRoute'
 import type { UserRole } from '../../../lib/types'
 import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/card'
 import { Button } from '../../../components/ui/button'
@@ -18,9 +21,10 @@ export const Route = createFileRoute('/admin/roles/')({
 
 function RolesPage() {
   const navigate = useNavigate()
-  const { profile, session, isAuthenticated, isLoading: authLoading } = useAuth()
+  const { profile, session, isAuthenticated, isLoading: authLoading, permissionMatrix, refreshPermissions } = useAuth()
   const accessToken = session?.access_token
-  const canManage = profile ? hasPermission(profile.role, 'roles.manage') : false
+  const manageCheck = usePermissionCheck()('roles.manage')
+  const canManage = manageCheck === true
 
   const [matrix, setMatrix] = useState<Record<UserRole, string[]>>({
     admin: ['*'], finance: [], satellite: [], registration: [], discipleship: [], member: [],
@@ -72,6 +76,7 @@ function RolesPage() {
     setError('')
     try {
       await toggleRolePermission({ data: { accessToken, role, permission, enabled } })
+      await refreshPermissions()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to update permission')
       await load() // revert to server truth
@@ -80,7 +85,7 @@ function RolesPage() {
     }
   }
 
-  if (authLoading) {
+  if (authLoading || (profile && manageCheck === null)) {
     return (
       <div className="min-h-screen flex items-center justify-center">
         <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-[#8B1538]" />
@@ -88,6 +93,8 @@ function RolesPage() {
     )
   }
   if (!isAuthenticated) return null
+
+  if (permissionMatrix === 'error' && profile?.role !== 'admin') return <PermissionCheckFailed />
 
   if (!canManage) {
     return (
@@ -160,6 +167,7 @@ function RolesPage() {
                       roleHas={roleHas}
                       onToggle={handleToggle}
                       savingKey={savingKey}
+                      callerRole={profile!.role}
                     />
                   ))}
                 </tbody>
@@ -178,9 +186,10 @@ interface GroupRowsProps {
   roleHas: (role: UserRole, permission: string) => boolean
   onToggle: (role: UserRole, permission: string) => void
   savingKey: string | null
+  callerRole: UserRole
 }
 
-function RolesGroupRows({ group, permissions, roleHas, onToggle, savingKey }: GroupRowsProps) {
+function RolesGroupRows({ group, permissions, roleHas, onToggle, savingKey, callerRole }: GroupRowsProps) {
   return (
     <>
       <tr className="bg-gray-50">
@@ -196,7 +205,7 @@ function RolesGroupRows({ group, permissions, roleHas, onToggle, savingKey }: Gr
           </td>
           {ROLE_ORDER.map((role) => {
             const checked = roleHas(role, perm.value)
-            const locked = role === 'admin'
+            const locked = role === 'admin' || matrixChangeError(callerRole, role, [perm.value]) !== null
             const key = `${role}:${perm.value}`
             return (
               <td key={role} className="px-2 py-2 text-center">

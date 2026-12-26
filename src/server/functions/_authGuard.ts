@@ -3,8 +3,8 @@
 // The app's Supabase session lives in the browser (localStorage), so server
 // functions receive the caller's access token explicitly and verify it here
 // with the service-role client. Permission checks are enforced against the
-// editable `role_permissions` table (the runtime source of truth), falling
-// back to code defaults when a role has no rows.
+// editable `role_permissions` table (the only source: a role with no rows has
+// no permissions, and a failed read denies).
 
 import { createServerAdminClient } from '../../lib/supabase'
 import type { Permission, UserRole } from '../../lib/types'
@@ -47,12 +47,19 @@ export async function getCaller(accessToken: string | undefined | null): Promise
   }
 }
 
+/** Error when the permission matrix cannot be read. */
+export const PERMISSION_CHECK_FAILED = 'Permission check failed. Retry.'
+
 /**
  * Load the role -> permission matrix from the DB (source of truth).
+ * Throws PERMISSION_CHECK_FAILED when the read fails.
  */
 export async function getPermissionMatrix(admin: AdminClient): Promise<PermissionMatrix> {
   const { data, error } = await admin.from('role_permissions').select('role, permission')
-  if (error || !data) return {}
+  if (error || !data) {
+    console.error('Error loading role permissions:', error)
+    throw new Error(PERMISSION_CHECK_FAILED)
+  }
 
   const matrix: PermissionMatrix = {}
   for (const row of data) {
@@ -89,11 +96,17 @@ export async function requirePermission(
 /**
  * Whether an already-verified caller holds a permission. For optional side
  * effects that need more than the permission guarding the call itself.
+ * A failed matrix read answers false, so the side effect is skipped without
+ * failing a call that may already have written.
  */
 export async function callerHasPermission(caller: CallerContext, permission: Permission): Promise<boolean> {
   if (caller.role === 'admin') return true
-  const matrix = await getPermissionMatrix(createServerAdminClient())
-  return permissionMatches(permissionsForRole(caller.role, matrix), permission)
+  try {
+    const matrix = await getPermissionMatrix(createServerAdminClient())
+    return permissionMatches(permissionsForRole(caller.role, matrix), permission)
+  } catch {
+    return false
+  }
 }
 
 /**

@@ -6,6 +6,7 @@ import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
 import { createServerSupabaseClient, createServerAdminClient } from '../../lib/supabase'
 import { requirePermission } from './_authGuard'
+import { satelliteDeleteBlockReason, satelliteManageBlockReason } from '../../lib/satelliteRules'
 
 export interface SatelliteRow {
   id: string
@@ -48,7 +49,9 @@ const addSatelliteSchema = z.object({
 export const addSatellite = createServerFn({ method: 'POST' })
   .inputValidator((data: z.infer<typeof addSatelliteSchema>) => addSatelliteSchema.parse(data))
   .handler(async ({ data }) => {
-    await requirePermission(data.accessToken, 'satellites.write')
+    const caller = await requirePermission(data.accessToken, 'satellites.write')
+    const roleRefusal = satelliteManageBlockReason(caller.role)
+    if (roleRefusal) throw new Error(roleRefusal)
     const supabase = createServerAdminClient()
 
     const { data: satellite, error } = await supabase
@@ -77,8 +80,24 @@ const deleteSatelliteSchema = z.object({
 export const deleteSatellite = createServerFn({ method: 'POST' })
   .inputValidator((data: z.infer<typeof deleteSatelliteSchema>) => deleteSatelliteSchema.parse(data))
   .handler(async ({ data }) => {
-    await requirePermission(data.accessToken, 'satellites.write')
+    const caller = await requirePermission(data.accessToken, 'satellites.write')
+    const roleRefusal = satelliteManageBlockReason(caller.role)
+    if (roleRefusal) throw new Error(roleRefusal)
     const supabase = createServerAdminClient()
+
+    // The delete cascades to Quest Circles and unlinks members, so only an
+    // empty satellite goes. Archived and inactive rows count too.
+    const [membersRes, circlesRes] = await Promise.all([
+      supabase.from('members').select('id', { count: 'exact', head: true }).eq('satellite_id', data.id),
+      supabase.from('cell_groups').select('id', { count: 'exact', head: true }).eq('satellite_id', data.id),
+    ])
+    const readErr = membersRes.error ?? circlesRes.error
+    if (readErr || membersRes.count == null || circlesRes.count == null) {
+      console.error('Delete satellite check error:', readErr)
+      throw new Error('Failed to delete satellite')
+    }
+    const blockReason = satelliteDeleteBlockReason({ members: membersRes.count, circles: circlesRes.count })
+    if (blockReason) throw new Error(blockReason)
 
     const { error } = await supabase
       .from('satellites')

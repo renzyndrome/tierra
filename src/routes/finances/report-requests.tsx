@@ -5,7 +5,8 @@
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
 import { useState, useEffect, useCallback } from 'react'
 import { useAuth } from '../../components/AuthProvider'
-import { hasPermission } from '../../lib/auth'
+import { usePermissionCheck } from '../../lib/useLivePermission'
+import { PermissionCheckFailed } from '../../components/ProtectedRoute'
 import {
   EXPENSE_REPORT_STATUS_LABELS,
   EXPENSE_REPORT_STATUS_BADGE,
@@ -49,10 +50,12 @@ function formatDate(dateStr: string): string {
 
 function ReportRequestsPage() {
   const navigate = useNavigate()
-  const { isAuthenticated, isLoading: authLoading, profile, session } = useAuth()
+  const { isAuthenticated, isLoading: authLoading, profile, session, permissionMatrix } = useAuth()
   const accessToken = session?.access_token
-  const canView = profile ? hasPermission(profile.role, 'finances.read') : false
-  const canAct = profile ? hasPermission(profile.role, 'finances.write') : false
+  const can = usePermissionCheck()
+  const viewCheck = can('finances.read')
+  const canView = viewCheck === true
+  const canAct = can('finances.write') === true
 
   const [requests, setRequests] = useState<ExpenseReportRequestWithRequester[]>([])
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('pending')
@@ -123,7 +126,7 @@ function ReportRequestsPage() {
     }
   }
 
-  if (authLoading) {
+  if (authLoading || (profile && viewCheck === null)) {
     return (
       <div className="min-h-screen bg-gray-50 flex items-center justify-center">
         <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-[#8B1538]" />
@@ -131,6 +134,7 @@ function ReportRequestsPage() {
     )
   }
   if (!isAuthenticated) return null
+  if (permissionMatrix === 'error' && profile?.role !== 'admin') return <PermissionCheckFailed />
   if (!canView) {
     return (
       <div className="min-h-screen bg-gray-50 flex flex-col items-center justify-center gap-3 px-4">

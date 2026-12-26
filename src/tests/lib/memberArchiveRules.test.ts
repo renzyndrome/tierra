@@ -6,11 +6,12 @@ import {
   archiveBlockReason,
   deleteBlockReason,
   DISCIPLES_ASSIGNED,
+  RECORDS_EXIST,
   type MemberDeleteFacts,
 } from '../../lib/memberArchiveRules'
 
 function facts(overrides: Partial<MemberDeleteFacts> = {}): MemberDeleteFacts {
-  return { hasActiveDisciples: false, ledCircleName: null, agapayEnrolled: false, ...overrides }
+  return { hasActiveDisciples: false, ledCircleName: null, agapayEnrolled: false, hasGiving: false, hasAttendance: false, ...overrides }
 }
 
 describe('archiveBlockReason', () => {
@@ -48,6 +49,16 @@ describe('deleteBlockReason', () => {
   it('refuses a member with an Agapay record', () => {
     expect(deleteBlockReason(facts({ agapayEnrolled: true }))).toBe(AGAPAY_HISTORY_EXISTS)
     expect(AGAPAY_HISTORY_EXISTS).toBe('Agapay history exists. Archive instead.')
+  })
+
+  it('refuses a member with giving or attendance records', () => {
+    expect(deleteBlockReason(facts({ hasGiving: true }))).toBe(RECORDS_EXIST)
+    expect(deleteBlockReason(facts({ hasAttendance: true }))).toBe(RECORDS_EXIST)
+    expect(RECORDS_EXIST).toBe('Giving or attendance records exist. Keep the member archived.')
+  })
+
+  it('ignores giving and attendance for archive', () => {
+    expect(archiveBlockReason(facts({ hasGiving: true, hasAttendance: true }))).toBeNull()
   })
 
   it('applies the archive refusals first', () => {

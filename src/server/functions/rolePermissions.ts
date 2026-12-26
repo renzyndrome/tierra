@@ -7,6 +7,7 @@ import { z } from 'zod'
 import { createServerAdminClient } from '../../lib/supabase'
 import { requirePermission, getCaller } from './_authGuard'
 import { ALL_PERMISSIONS } from '../../lib/constants'
+import { changedPermissions, matrixChangeError } from '../../lib/accountRules'
 import type { UserRole } from '../../lib/types'
 
 const ROLE_VALUES = ['admin', 'finance', 'satellite', 'registration', 'discipleship', 'member'] as const
@@ -53,13 +54,15 @@ const toggleSchema = z.object({
 export const toggleRolePermission = createServerFn({ method: 'POST' })
   .inputValidator((input: z.infer<typeof toggleSchema>) => toggleSchema.parse(input))
   .handler(async ({ data }) => {
-    await requirePermission(data.accessToken, 'roles.manage')
+    const caller = await requirePermission(data.accessToken, 'roles.manage')
     if (data.role === 'admin') {
       throw new Error('The admin role always has full access and cannot be edited')
     }
     if (!ALLOWED_PERMISSIONS.has(data.permission)) {
       throw new Error('Unknown permission')
     }
+    const refusal = matrixChangeError(caller.role, data.role, [data.permission])
+    if (refusal) throw new Error(refusal)
 
     const admin = createServerAdminClient()
     if (data.enabled) {
@@ -91,13 +94,24 @@ const setSchema = z.object({
 export const setRolePermissions = createServerFn({ method: 'POST' })
   .inputValidator((input: z.infer<typeof setSchema>) => setSchema.parse(input))
   .handler(async ({ data }) => {
-    await requirePermission(data.accessToken, 'roles.manage')
+    const caller = await requirePermission(data.accessToken, 'roles.manage')
     if (data.role === 'admin') {
       throw new Error('The admin role always has full access and cannot be edited')
     }
 
     const perms = [...new Set(data.permissions)].filter((p) => ALLOWED_PERMISSIONS.has(p))
     const admin = createServerAdminClient()
+
+    if (caller.role !== 'admin') {
+      const { data: rows, error: readErr } = await admin
+        .from('role_permissions')
+        .select('permission')
+        .eq('role', data.role)
+      if (readErr) throw new Error('Failed to update permissions')
+      const current = (rows ?? []).map((row) => row.permission as string)
+      const refusal = matrixChangeError(caller.role, data.role, changedPermissions(current, perms))
+      if (refusal) throw new Error(refusal)
+    }
 
     const { error: delErr } = await admin.from('role_permissions').delete().eq('role', data.role)
     if (delErr) throw new Error('Failed to update permissions')

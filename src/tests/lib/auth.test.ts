@@ -68,8 +68,14 @@ describe('hasPermission (runtime matrix override)', () => {
     expect(hasPermission('finance', 'finances.write', matrix)).toBe(false)
     expect(permissionsForRole('finance', matrix)).toEqual(['reports.read'])
   })
-  it('falls back to defaults when a role is absent/empty in the matrix', () => {
-    expect(hasPermission('finance', 'finances.write', { satellite: [] })).toBe(true)
+  it('grants nothing to a role with zero rows in a loaded matrix', () => {
+    expect(permissionsForRole('finance', { satellite: [] })).toEqual([])
+    expect(permissionsForRole('finance', { finance: [] })).toEqual([])
+    expect(hasPermission('finance', 'finances.write', {})).toBe(false)
+  })
+  it('keeps full access for admin whatever the matrix holds', () => {
+    expect(hasPermission('admin', 'users.manage', {})).toBe(true)
+    expect(hasPermission('admin', 'users.manage', { admin: ['members.read'] })).toBe(true)
   })
 })
 

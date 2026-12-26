@@ -4,15 +4,15 @@
 
 import { useState, useEffect } from 'react'
 import { useAuth } from './AuthProvider'
-import { hasPermission } from '../lib/auth'
+import { usePermissionCheck } from '../lib/useLivePermission'
 import { getMemberAttendance } from '../server/functions/attendance'
 import type { MemberAttendanceSummary } from '../lib/types'
 import { AttendanceHistory } from './AttendanceHistory'
 
 export function MemberAttendanceSection({ memberId }: { memberId: string }) {
-  const { profile, session } = useAuth()
+  const { session } = useAuth()
   const accessToken = session?.access_token
-  const canView = profile ? hasPermission(profile.role, 'registration.read') : false
+  const canView = usePermissionCheck()('registration.read') === true
 
   const [summary, setSummary] = useState<MemberAttendanceSummary | null>(null)
   const [loading, setLoading] = useState(true)

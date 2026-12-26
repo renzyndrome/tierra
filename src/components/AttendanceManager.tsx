@@ -13,7 +13,7 @@ import {
   closeOverdueSessions,
 } from '../server/functions/attendance'
 import { getSatellites } from '../server/functions/satellites'
-import { hasPermission } from '../lib/auth'
+import { usePermissionCheck } from '../lib/useLivePermission'
 import { MAIN_SATELLITE_NAME } from '../lib/constants'
 import { AUTO_CLOSE_AFTER_DAYS } from '../lib/sessionSchedule'
 import type { ServiceSessionWithRelations, ServiceType, SatelliteRow, PropheticWordSetSummary } from '../lib/types'
@@ -59,9 +59,9 @@ interface AttendanceManagerProps {
 
 export function AttendanceManager({ embedded = false }: AttendanceManagerProps) {
   const navigate = useNavigate()
-  const { profile, session } = useAuth()
+  const { session } = useAuth()
   const accessToken = session?.access_token
-  const canWrite = profile ? hasPermission(profile.role, 'registration.write') : false
+  const canWrite = usePermissionCheck()('registration.write') === true
 
   const [sessions, setSessions] = useState<ServiceSessionWithRelations[]>([])
   const [serviceTypes, setServiceTypes] = useState<ServiceType[]>([])

@@ -31,18 +31,22 @@ export const initialAuthState: AuthState = {
 // PERMISSION UTILITIES
 // ============================================
 
-// A role -> permissions lookup. Usually the editable `role_permissions` table
-// fetched from Supabase; when absent, callers fall back to ROLE_PERMISSIONS.
+// A role -> permissions lookup, loaded from the editable `role_permissions`
+// table in Supabase.
 export type PermissionMatrix = Partial<Record<UserRole, string[]>>
 
+/** The matrix once loaded, 'error' after a failed read, null while loading. */
+export type LiveMatrixState = PermissionMatrix | 'error' | null
+
 /**
- * Resolve the effective permission list for a role. Prefers the supplied
- * (DB-backed) matrix and falls back to the code defaults in ROLE_PERMISSIONS.
+ * Resolve the effective permission list for a role. A supplied matrix is the
+ * only source: a role with no rows has no permissions. Admin always holds
+ * everything. The code defaults apply only when no matrix is passed.
  */
 export function permissionsForRole(role: UserRole, matrix?: PermissionMatrix): string[] {
-  const fromMatrix = matrix?.[role]
-  if (fromMatrix && fromMatrix.length > 0) return fromMatrix
-  return ROLE_PERMISSIONS[role] ?? []
+  if (role === 'admin') return ['*']
+  if (!matrix) return ROLE_PERMISSIONS[role] ?? []
+  return matrix[role] ?? []
 }
 
 /**
