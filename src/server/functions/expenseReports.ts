@@ -14,7 +14,9 @@
 import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
 import { createServerAdminClient } from '../../lib/supabase'
+import { readCountedRows } from '../../lib/financeLedger'
 import { getCaller, requirePermission } from './_authGuard'
+import { requireFinanceUnlock } from './_financeUnlock'
 import type {
   ExpenseReportRequest,
   ExpenseReportRequestWithRequester,
@@ -95,7 +97,7 @@ export const createExpenseReportRequest = createServerFn({ method: 'POST' })
 // MEMBER: LIST OWN REQUESTS
 // ============================================
 
-export const getMyExpenseReportRequests = createServerFn({ method: 'GET' })
+export const getMyExpenseReportRequests = createServerFn({ method: 'POST' })
   .inputValidator((data: { accessToken: string }) =>
     z.object({ accessToken: z.string() }).parse(data),
   )
@@ -120,7 +122,7 @@ export const getMyExpenseReportRequests = createServerFn({ method: 'GET' })
 // MEMBER: VIEW A RELEASED REPORT (aggregate summary)
 // ============================================
 
-export const getMyExpenseReport = createServerFn({ method: 'GET' })
+export const getMyExpenseReport = createServerFn({ method: 'POST' })
   .inputValidator((data: { accessToken: string; requestId: string }) =>
     z.object({ accessToken: z.string(), requestId: z.string().uuid() }).parse(data),
   )
@@ -160,20 +162,20 @@ async function computeExpenseSummary(
   periodStart: string,
   periodEnd: string,
 ): Promise<ExpenseReportSummary> {
-  const { data: rows, error } = await supabase
-    .from('financial_transactions')
-    .select('category, amount, satellite:satellites!financial_transactions_satellite_id_fkey(name)')
-    .eq('transaction_type', 'expense')
-    .gte('transaction_date', periodStart)
-    .lte('transaction_date', periodEnd)
+  type Row = { category: string; amount: number | string; satellite: { name: string } | null }
+  const { rows: txs, error } = await readCountedRows<Row>(() =>
+    supabase
+      .from('financial_transactions')
+      .select('category, amount, satellite:satellites!financial_transactions_satellite_id_fkey(name)')
+      .eq('transaction_type', 'expense')
+      .gte('transaction_date', periodStart)
+      .lte('transaction_date', periodEnd),
+  )
 
   if (error) {
     console.error('Error computing expense summary:', error)
     throw new Error('Failed to build the expense report')
   }
-
-  type Row = { category: string; amount: number | string; satellite: { name: string } | null }
-  const txs = (rows ?? []) as unknown as Row[]
 
   const categoryMap = new Map<string, { amount: number; count: number }>()
   const satelliteMap = new Map<string, number>()
@@ -210,7 +212,7 @@ async function computeExpenseSummary(
 // FINANCE: REVIEW QUEUE
 // ============================================
 
-export const listExpenseReportRequests = createServerFn({ method: 'GET' })
+export const listExpenseReportRequests = createServerFn({ method: 'POST' })
   .inputValidator((data: { accessToken: string; status?: string }) =>
     z
       .object({
@@ -220,7 +222,8 @@ export const listExpenseReportRequests = createServerFn({ method: 'GET' })
       .parse(data),
   )
   .handler(async ({ data }): Promise<ExpenseReportRequestWithRequester[]> => {
-    await requirePermission(data.accessToken, 'finances.read')
+    const caller = await requirePermission(data.accessToken, 'finances.read')
+    await requireFinanceUnlock(caller)
     const supabase = createServerAdminClient()
 
     let query = supabase.from('expense_report_requests').select('*')
@@ -270,6 +273,7 @@ async function transitionRequest(
   note: string | null | undefined,
 ): Promise<ExpenseReportRequest> {
   const caller = await requirePermission(accessToken, 'finances.write')
+  await requireFinanceUnlock(caller)
   const supabase = createServerAdminClient()
 
   // Only pending requests can be acted upon.

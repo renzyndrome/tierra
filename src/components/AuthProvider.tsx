@@ -8,6 +8,7 @@ import type { AuthState, LiveMatrixState } from '../lib/auth'
 import { initialAuthState } from '../lib/auth'
 import { useRefetchOnFocus } from '../lib/useRefetchOnFocus'
 import { getRolePermissions } from '../server/functions/rolePermissions'
+import { lockFinanceOnSignOut } from '../lib/lockFinanceOnSignOut'
 
 // ============================================
 // AUTH CONTEXT
@@ -206,6 +207,8 @@ export function AuthProvider({ children }: AuthProviderProps) {
 
   // Sign out
   const signOut = useCallback(async () => {
+    // First, while the session is still valid.
+    await lockFinanceOnSignOut(stateRef.current.session?.access_token)
     // Fire the server sign-out but don't await it — supabase.auth.signOut() can
     // hang under this app's custom auth lock. Clear the persisted session and
     // local state directly so the user is signed out immediately and reliably.

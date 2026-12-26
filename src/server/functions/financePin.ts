@@ -5,10 +5,12 @@
 import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
 import { createServerAdminClient } from '../../lib/supabase'
-import { requirePermission } from './_authGuard'
+import { getCaller, requirePermission } from './_authGuard'
 import { financePinClearError } from '../../lib/accountRules'
 import type { UserRole } from '../../lib/types'
-import { hashFinancePin, verifyFinancePinHash } from '../financePin'
+import { hashFinancePin } from '../financePin'
+import { attemptFinancePin } from '../financePinAttempt'
+import { FINANCE_CHECK_FAILED_MESSAGE, isMissingColumnError } from '../../lib/financePinRules'
 import { FINANCE_PIN_MIN_LENGTH, FINANCE_PIN_MAX_LENGTH } from '../../lib/constants'
 
 // ============================================
@@ -22,11 +24,16 @@ export const getFinancePinStatus = createServerFn({ method: 'POST' })
   .handler(async ({ data }) => {
     const caller = await requirePermission(data.accessToken, 'finances.read')
     const admin = createServerAdminClient()
-    const { data: row } = await admin
+    const { data: row, error } = await admin
       .from('user_finance_pins')
       .select('user_id')
       .eq('user_id', caller.userId)
       .maybeSingle()
+    // A failed read is not "no PIN": that state shows the set-PIN form.
+    if (error) {
+      console.error('Finance PIN status read failed:', error)
+      throw new Error('Finance PIN status not loaded. Retry.')
+    }
     return { hasPin: !!row }
   })
 
@@ -46,23 +53,35 @@ export const setFinancePin = createServerFn({ method: 'POST' })
     const caller = await requirePermission(data.accessToken, 'finances.read')
     const admin = createServerAdminClient()
 
-    const { data: existing } = await admin
+    const { data: existing, error: readErr } = await admin
       .from('user_finance_pins')
-      .select('pin_hash')
+      .select('user_id')
       .eq('user_id', caller.userId)
       .maybeSingle()
+    // An unread row must not pass as "no PIN yet".
+    if (readErr) throw new Error(FINANCE_CHECK_FAILED_MESSAGE)
 
-    // Changing an existing PIN requires proving the current one.
+    // Changing an existing PIN requires proving the current one. The attempt
+    // limit applies here too.
     if (existing) {
-      if (!data.currentPin || !verifyFinancePinHash(data.currentPin, existing.pin_hash)) {
-        throw new Error('Current PIN is incorrect')
-      }
+      const check = data.currentPin
+        ? await attemptFinancePin(admin, caller.userId, data.currentPin)
+        : null
+      if (!check?.valid) throw new Error('Current PIN is incorrect')
     }
 
     const pin_hash = hashFinancePin(data.pin)
-    const { error } = await admin
+    const row = { user_id: caller.userId, pin_hash }
+    let { error } = await admin
       .from('user_finance_pins')
-      .upsert({ user_id: caller.userId, pin_hash }, { onConflict: 'user_id' })
+      .upsert(
+        { ...row, failed_attempts: 0, locked_until: null, unlocked_until: null },
+        { onConflict: 'user_id' },
+      )
+    // Columns not added yet: save the PIN alone.
+    if (isMissingColumnError(error)) {
+      ;({ error } = await admin.from('user_finance_pins').upsert(row, { onConflict: 'user_id' }))
+    }
     if (error) throw new Error('Failed to save finance PIN')
 
     return { success: true }
@@ -83,14 +102,26 @@ export const verifyFinancePin = createServerFn({ method: 'POST' })
     const caller = await requirePermission(data.accessToken, 'finances.read')
     const admin = createServerAdminClient()
 
-    const { data: row } = await admin
-      .from('user_finance_pins')
-      .select('pin_hash')
-      .eq('user_id', caller.userId)
-      .maybeSingle()
-    if (!row) return { valid: false, hasPin: false }
+    return attemptFinancePin(admin, caller.userId, data.pin)
+  })
 
-    return { valid: verifyFinancePinHash(data.pin, row.pin_hash), hasPin: true }
+// ============================================
+// LOCK (end the unlock window)
+// ============================================
+
+export const lockFinance = createServerFn({ method: 'POST' })
+  .inputValidator((input: { accessToken: string }) =>
+    z.object({ accessToken: z.string() }).parse(input),
+  )
+  .handler(async ({ data }) => {
+    const caller = await getCaller(data.accessToken)
+    const admin = createServerAdminClient()
+    const { error } = await admin
+      .from('user_finance_pins')
+      .update({ unlocked_until: null })
+      .eq('user_id', caller.userId)
+    if (error && !isMissingColumnError(error)) throw new Error('Failed to lock finances. Retry.')
+    return { success: true }
   })
 
 // ============================================

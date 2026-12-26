@@ -792,6 +792,9 @@ export interface FinancialTransaction {
   recorded_by: string | null
   receipt_url: string | null
   notes: string | null
+  voided_at: string | null
+  voided_by: string | null
+  void_reason: string | null
   created_at: string
   updated_at: string
 }
@@ -805,6 +808,7 @@ export interface FinancialTransactionInsert {
   reference_number?: string | null
   satellite_id: string
   member_id?: string | null
+  recorded_by?: string | null
   receipt_url?: string | null
   notes?: string | null
 }
@@ -820,6 +824,25 @@ export interface FinancialTransactionUpdate {
   member_id?: string | null
   receipt_url?: string | null
   notes?: string | null
+  voided_at?: string | null
+  voided_by?: string | null
+  void_reason?: string | null
+}
+
+export type FinancialAuditAction = 'create' | 'update' | 'void' | 'restore'
+
+export interface FinancialTransactionAuditInsert {
+  transaction_id: string
+  action: FinancialAuditAction
+  actor_id: string | null
+  old_row: FinancialTransaction | null
+  new_row: FinancialTransaction | null
+  reason: string | null
+}
+
+export interface FinancialTransactionAudit extends FinancialTransactionAuditInsert {
+  id: string
+  created_at: string
 }
 
 export interface FinancialTransactionWithRelations extends FinancialTransaction {
@@ -1406,6 +1429,11 @@ export type Database = {
         Insert: FinancialTransactionInsert
         Update: FinancialTransactionUpdate
       }
+      financial_transaction_audit: {
+        Row: FinancialTransactionAudit
+        Insert: FinancialTransactionAuditInsert
+        Update: never
+      }
       inventory_items: {
         Row: InventoryItem
         Insert: InventoryItemInsert
@@ -1440,9 +1468,28 @@ export type Database = {
         }
       }
       user_finance_pins: {
-        Row: { user_id: string; pin_hash: string; set_at: string; updated_at: string }
-        Insert: { user_id: string; pin_hash: string }
-        Update: { pin_hash?: string }
+        Row: {
+          user_id: string
+          pin_hash: string
+          set_at: string
+          updated_at: string
+          failed_attempts: number | null
+          locked_until: string | null
+          unlocked_until: string | null
+        }
+        Insert: {
+          user_id: string
+          pin_hash: string
+          failed_attempts?: number | null
+          locked_until?: string | null
+          unlocked_until?: string | null
+        }
+        Update: {
+          pin_hash?: string
+          failed_attempts?: number | null
+          locked_until?: string | null
+          unlocked_until?: string | null
+        }
       }
       cell_group_signup_links: {
         Row: CellGroupSignupLink

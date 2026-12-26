@@ -16,7 +16,7 @@ export interface SatelliteRow {
 }
 
 // Get all satellites (active only by default)
-export const getSatellites = createServerFn({ method: 'GET' })
+export const getSatellites = createServerFn({ method: 'POST' })
   .inputValidator((includeInactive?: boolean) => z.boolean().optional().parse(includeInactive))
   .handler(async ({ data: includeInactive }) => {
     const supabase = createServerSupabaseClient()

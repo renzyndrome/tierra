@@ -47,6 +47,7 @@ import { uploadInventoryPhoto } from '../../lib/storage'
 import { formatCurrency, formatNumber, INVENTORY_LOCATIONS, INVENTORY_CONDITIONS } from '../../lib/constants'
 import { downloadExcel, downloadPDF } from '../../lib/export'
 import { FinancePinGate } from '../../components/FinancePinGate'
+import { isFinancePinRequired } from '../../lib/financePinRules'
 
 // Which permission each dashboard tab requires. `null` = visible to any
 // privileged user (Overview). Uses the caller's role permissions (code defaults;
@@ -432,8 +433,15 @@ function AdminDashboard() {
         setFinancialOverview(overview)
         record('finances', true)
       } catch (err) {
+        if (isCancelled()) return
+        // No active PIN unlock: show the PIN prompt, not a load error.
+        if (isFinancePinRequired(err)) {
+          setFinancesUnlocked(false)
+          setFinancialOverview(null)
+          return forget('finances')
+        }
         console.error('[Dashboard] finances fetch error:', err)
-        if (!isCancelled()) record('finances', false)
+        record('finances', false)
       }
     }
     const loadInventory = async () => {
@@ -2433,7 +2441,13 @@ function AdminDashboard() {
           <TabsContent value="finances">
             <LoadGate state={loadState} groups={['finances']} onRetry={retryLoad}>
             {!financesUnlocked ? (
-              <FinancePinGate onUnlock={() => setFinancesUnlocked(true)} />
+              <FinancePinGate
+                onUnlock={() => {
+                  setFinancesUnlocked(true)
+                  // Totals are refused until the PIN is entered: load them now.
+                  retryLoad()
+                }}
+              />
             ) : (
             <div className="space-y-6">
               {/* Summary Cards */}

@@ -5,6 +5,7 @@
 import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
 import { createServerAdminClient } from '../../lib/supabase'
+import { readCountedRows } from '../../lib/financeLedger'
 import { toSafeSearchTerm } from '../../lib/searchTerm'
 import { requirePermission, getCaller, getPermissionMatrix, type CallerContext } from './_authGuard'
 import {
@@ -793,16 +794,19 @@ export const searchLinkableMembers = createServerFn({ method: 'POST' })
 
     // Giving totals (income only) + existing account links, in parallel.
     const [txRes, linkRes] = await Promise.all([
-      admin
-        .from('financial_transactions')
-        .select('member_id, amount')
-        .eq('transaction_type', 'income')
-        .in('member_id', ids),
+      readCountedRows<{ member_id: string; amount: number | string }>(() =>
+        admin
+          .from('financial_transactions')
+          .select('member_id, amount')
+          .eq('transaction_type', 'income')
+          .in('member_id', ids),
+      ),
       admin.from('user_profiles').select('member_id').in('member_id', ids),
     ])
 
     const givingByMember = new Map<string, number>()
-    for (const t of (txRes.data ?? []) as unknown as { member_id: string; amount: number | string }[]) {
+    // A failed read shows no totals, never partial ones.
+    for (const t of txRes.error ? [] : txRes.rows) {
       givingByMember.set(t.member_id, (givingByMember.get(t.member_id) ?? 0) + Number(t.amount))
     }
     const linkedSet = new Set(

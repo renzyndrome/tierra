@@ -3,6 +3,7 @@
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
 import { useState, useEffect } from 'react'
 import { supabase } from '../../lib/supabase'
+import { lockFinanceOnSignOut } from '../../lib/lockFinanceOnSignOut'
 import { getPlaceholderAvatar } from '../../lib/storage'
 import type { Member, Satellite, CellGroupWithRelations, MinistryWithRelations, MemberAttendanceSummary } from '../../lib/types'
 import { STAGE_LABELS } from '../../lib/constants'
@@ -137,6 +138,8 @@ function ProfilePage() {
   }, [navigate])
 
   const handleSignOut = async () => {
+    const { data } = await supabase.auth.getSession()
+    await lockFinanceOnSignOut(data.session?.access_token)
     await supabase.auth.signOut()
     navigate({ to: '/directory' })
   }

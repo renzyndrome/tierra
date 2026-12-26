@@ -6,9 +6,19 @@ import { createServerAdminClient } from '../../lib/supabase'
 import { parseFinanceSearch } from '../../lib/financeSearch'
 import { monthsBefore, recentMonthKeys } from '../../lib/monthKeys'
 import { churchToday } from '../../lib/sessionSchedule'
+import {
+  AUDIT_FAILED_MESSAGE,
+  buildAuditRow,
+  countedOnly,
+  isCounted,
+  readCountedRows,
+  voidReasonSchema,
+} from '../../lib/financeLedger'
 import { getCaller, requirePermission } from './_authGuard'
+import { requireFinanceUnlock } from './_financeUnlock'
 import type {
   FinancialTransaction,
+  FinancialTransactionAuditInsert,
   FinancialTransactionInsert,
   FinancialTransactionUpdate,
   FinancialTransactionWithRelations,
@@ -53,6 +63,8 @@ const transactionFilterSchema = z.object({
   minAmount: z.number().min(0).optional(),
   maxAmount: z.number().min(0).optional(),
   hasReceipt: z.boolean().optional(),
+  // Voided rows are hidden unless asked for.
+  showVoided: z.boolean().optional(),
   page: z.number().min(1).default(1),
   limit: z.number().min(1).max(100).default(20),
   sortBy: z.enum(['transaction_date', 'amount', 'created_at']).default('transaction_date'),
@@ -63,12 +75,13 @@ const transactionFilterSchema = z.object({
 // GET FINANCIAL TRANSACTIONS (paginated + filtered)
 // ============================================
 
-export const getFinancialTransactions = createServerFn({ method: 'GET' })
+export const getFinancialTransactions = createServerFn({ method: 'POST' })
   .inputValidator((data: z.infer<typeof transactionFilterSchema>) =>
     transactionFilterSchema.parse(data)
   )
   .handler(async ({ data }): Promise<PaginatedResult<FinancialTransactionWithRelations>> => {
-    await requirePermission(data.accessToken, 'finances.read')
+    const caller = await requirePermission(data.accessToken, 'finances.read')
+    await requireFinanceUnlock(caller)
     const supabase = createServerAdminClient()
 
     const from = (data.page - 1) * data.limit
@@ -80,6 +93,8 @@ export const getFinancialTransactions = createServerFn({ method: 'GET' })
         '*, satellite:satellites!financial_transactions_satellite_id_fkey(id, name), member:members!financial_transactions_member_id_fkey(id, name)',
         { count: 'exact' }
       )
+
+    if (!data.showVoided) query = countedOnly(query)
 
     // Apply filters
     if (data.search?.trim()) {
@@ -173,6 +188,43 @@ export const getFinancialTransactions = createServerFn({ method: 'GET' })
   })
 
 // ============================================
+// AUDIT TRAIL
+// ============================================
+
+/**
+ * Write one audit row. The money change is already saved at this point and is
+ * not undone: a failed audit write is logged in full and reported to the caller.
+ */
+async function recordAudit(
+  supabase: ReturnType<typeof createServerAdminClient>,
+  entry: FinancialTransactionAuditInsert,
+): Promise<void> {
+  const { error } = await supabase.from('financial_transaction_audit').insert(entry)
+  if (error) {
+    console.error('Finance audit write failed:', JSON.stringify({ error, entry }))
+    throw new Error(AUDIT_FAILED_MESSAGE)
+  }
+}
+
+/** The row as it stands, for the audit trail. Throws when it cannot be read. */
+async function readTransaction(
+  supabase: ReturnType<typeof createServerAdminClient>,
+  id: string,
+): Promise<FinancialTransaction> {
+  const { data, error } = await supabase
+    .from('financial_transactions')
+    .select('*')
+    .eq('id', id)
+    .maybeSingle()
+  if (error) {
+    console.error('Error reading transaction:', error)
+    throw new Error('Failed to read transaction. Retry.')
+  }
+  if (!data) throw new Error('Transaction not found. Reload the list.')
+  return data as FinancialTransaction
+}
+
+// ============================================
 // CREATE FINANCIAL TRANSACTION
 // ============================================
 
@@ -185,7 +237,8 @@ export const createFinancialTransaction = createServerFn({ method: 'POST' })
     transactionCreateSchema.parse(data)
   )
   .handler(async ({ data }): Promise<FinancialTransaction> => {
-    await requirePermission(data.accessToken, 'finances.write')
+    const caller = await requirePermission(data.accessToken, 'finances.write')
+    await requireFinanceUnlock(caller)
     const supabase = createServerAdminClient()
 
     // Strip the auth token before it reaches the DB row.
@@ -195,6 +248,7 @@ export const createFinancialTransaction = createServerFn({ method: 'POST' })
     const insertData: FinancialTransactionInsert = {
       ...fields,
       member_id: fields.transaction_type === 'income' ? fields.member_id : null,
+      recorded_by: caller.userId,
     }
 
     const { data: transaction, error } = await supabase
@@ -208,7 +262,9 @@ export const createFinancialTransaction = createServerFn({ method: 'POST' })
       throw new Error('Failed to create transaction')
     }
 
-    return transaction as FinancialTransaction
+    const created = transaction as FinancialTransaction
+    await recordAudit(supabase, buildAuditRow({ action: 'create', actorId: caller.userId, newRow: created }))
+    return created
   })
 
 // ============================================
@@ -227,7 +283,8 @@ export const updateFinancialTransaction = createServerFn({ method: 'POST' })
         .parse(data)
   )
   .handler(async ({ data }): Promise<FinancialTransaction> => {
-    await requirePermission(data.accessToken, 'finances.write')
+    const caller = await requirePermission(data.accessToken, 'finances.write')
+    await requireFinanceUnlock(caller)
     const supabase = createServerAdminClient()
 
     const updateData: FinancialTransactionUpdate = { ...data.updates }
@@ -237,10 +294,12 @@ export const updateFinancialTransaction = createServerFn({ method: 'POST' })
       updateData.member_id = null
     }
 
-    const { data: transaction, error } = await supabase
-      .from('financial_transactions')
-      .update(updateData)
-      .eq('id', data.id)
+    const before = await readTransaction(supabase, data.id)
+    if (!isCounted(before)) throw new Error('Transaction voided. Restore before editing.')
+
+    const { data: transaction, error } = await countedOnly(
+      supabase.from('financial_transactions').update(updateData).eq('id', data.id),
+    )
       .select()
       .single()
 
@@ -249,31 +308,98 @@ export const updateFinancialTransaction = createServerFn({ method: 'POST' })
       throw new Error('Failed to update transaction')
     }
 
-    return transaction as FinancialTransaction
+    const after = transaction as FinancialTransaction
+    await recordAudit(
+      supabase,
+      buildAuditRow({ action: 'update', actorId: caller.userId, oldRow: before, newRow: after }),
+    )
+    return after
   })
 
 // ============================================
-// DELETE FINANCIAL TRANSACTION
+// VOID / RESTORE FINANCIAL TRANSACTION
 // ============================================
+//
+// Transactions are never deleted. A voided row keeps its data and leaves
+// every total until restored.
 
-export const deleteFinancialTransaction = createServerFn({ method: 'POST' })
+export const voidFinancialTransaction = createServerFn({ method: 'POST' })
+  .inputValidator((data: { accessToken: string; id: string; reason: string }) =>
+    z.object({ accessToken: z.string(), id: z.string().uuid(), reason: voidReasonSchema }).parse(data)
+  )
+  .handler(async ({ data }): Promise<{ success: boolean }> => {
+    const caller = await requirePermission(data.accessToken, 'finances.write')
+    await requireFinanceUnlock(caller)
+    const supabase = createServerAdminClient()
+
+    const before = await readTransaction(supabase, data.id)
+    if (!isCounted(before)) throw new Error('Transaction already voided. Reload the list.')
+
+    const { data: row, error } = await countedOnly(
+      supabase
+        .from('financial_transactions')
+        .update({
+          voided_at: new Date().toISOString(),
+          voided_by: caller.userId,
+          void_reason: data.reason,
+        })
+        .eq('id', data.id),
+    )
+      .select()
+      .single()
+
+    if (error) {
+      console.error('Error voiding transaction:', error)
+      throw new Error('Failed to void transaction. Retry.')
+    }
+
+    await recordAudit(
+      supabase,
+      buildAuditRow({
+        action: 'void',
+        actorId: caller.userId,
+        oldRow: before,
+        newRow: row as FinancialTransaction,
+        reason: data.reason,
+      }),
+    )
+    return { success: true }
+  })
+
+export const restoreFinancialTransaction = createServerFn({ method: 'POST' })
   .inputValidator((data: { accessToken: string; id: string }) =>
     z.object({ accessToken: z.string(), id: z.string().uuid() }).parse(data)
   )
   .handler(async ({ data }): Promise<{ success: boolean }> => {
-    await requirePermission(data.accessToken, 'finances.write')
+    const caller = await requirePermission(data.accessToken, 'finances.write')
+    await requireFinanceUnlock(caller)
     const supabase = createServerAdminClient()
 
-    const { error } = await supabase
+    const before = await readTransaction(supabase, data.id)
+    if (isCounted(before)) throw new Error('Transaction not voided. Reload the list.')
+
+    const { data: row, error } = await supabase
       .from('financial_transactions')
-      .delete()
+      .update({ voided_at: null, voided_by: null, void_reason: null })
       .eq('id', data.id)
+      .not('voided_at', 'is', null)
+      .select()
+      .single()
 
     if (error) {
-      console.error('Error deleting transaction:', error)
-      throw new Error('Failed to delete transaction')
+      console.error('Error restoring transaction:', error)
+      throw new Error('Failed to restore transaction. Retry.')
     }
 
+    await recordAudit(
+      supabase,
+      buildAuditRow({
+        action: 'restore',
+        actorId: caller.userId,
+        oldRow: before,
+        newRow: row as FinancialTransaction,
+      }),
+    )
     return { success: true }
   })
 
@@ -281,7 +407,7 @@ export const deleteFinancialTransaction = createServerFn({ method: 'POST' })
 // GET FINANCIAL OVERVIEW (dashboard data)
 // ============================================
 
-export const getFinancialOverview = createServerFn({ method: 'GET' })
+export const getFinancialOverview = createServerFn({ method: 'POST' })
   .inputValidator((data: { accessToken: string; satelliteId?: string; startDate?: string; endDate?: string }) =>
     z
       .object({
@@ -293,36 +419,35 @@ export const getFinancialOverview = createServerFn({ method: 'GET' })
       .parse(data)
   )
   .handler(async ({ data }): Promise<FinancialOverview> => {
-    await requirePermission(data.accessToken, 'finances.read')
+    const caller = await requirePermission(data.accessToken, 'finances.read')
+    await requireFinanceUnlock(caller)
     const supabase = createServerAdminClient()
 
-    // Build base query for all transactions
-    let query = supabase
-      .from('financial_transactions')
-      .select(
-        '*, satellite:satellites!financial_transactions_satellite_id_fkey(id, name), member:members!financial_transactions_member_id_fkey(id, name)'
-      )
+    // Every counted transaction in range
+    const { rows: allTx, error } = await readCountedRows<FinancialTransactionWithRelations>(() => {
+      let query = supabase
+        .from('financial_transactions')
+        .select(
+          '*, satellite:satellites!financial_transactions_satellite_id_fkey(id, name), member:members!financial_transactions_member_id_fkey(id, name)'
+        )
 
-    if (data.satelliteId) {
-      query = query.eq('satellite_id', data.satelliteId)
-    }
-    if (data.startDate) {
-      query = query.gte('transaction_date', data.startDate)
-    }
-    if (data.endDate) {
-      query = query.lte('transaction_date', data.endDate)
-    }
+      if (data.satelliteId) {
+        query = query.eq('satellite_id', data.satelliteId)
+      }
+      if (data.startDate) {
+        query = query.gte('transaction_date', data.startDate)
+      }
+      if (data.endDate) {
+        query = query.lte('transaction_date', data.endDate)
+      }
 
-    const { data: transactions, error } = await query.order('transaction_date', {
-      ascending: false,
+      return query.order('transaction_date', { ascending: false })
     })
 
     if (error) {
       console.error('Error fetching financial overview:', error)
       throw new Error('Failed to fetch financial overview')
     }
-
-    const allTx = (transactions || []) as unknown as FinancialTransactionWithRelations[]
 
     // Calculate totals
     let totalIncome = 0
@@ -382,7 +507,7 @@ export const getFinancialOverview = createServerFn({ method: 'GET' })
 // GET FINANCIAL CHART DATA (monthly breakdown)
 // ============================================
 
-export const getFinancialChartData = createServerFn({ method: 'GET' })
+export const getFinancialChartData = createServerFn({ method: 'POST' })
   .inputValidator(
     (data: { accessToken: string; satelliteId?: string; months?: number }) =>
       z
@@ -402,7 +527,8 @@ export const getFinancialChartData = createServerFn({ method: 'GET' })
       incomeByCategoryData: { category: string; amount: number; color: string }[]
       expenseByCategoryData: { category: string; amount: number; color: string }[]
     }> => {
-      await requirePermission(data.accessToken, 'finances.read')
+      const caller = await requirePermission(data.accessToken, 'finances.read')
+      await requireFinanceUnlock(caller)
       const supabase = createServerAdminClient()
 
       // Calculate start date (N months ago)
@@ -411,25 +537,23 @@ export const getFinancialChartData = createServerFn({ method: 'GET' })
       // same days as the monthly bars.
       const startDateStr = `${recentMonthKeys(today, data.months)[0] ?? monthsBefore(today, data.months).slice(0, 7)}-01`
 
-      let query = supabase
-        .from('financial_transactions')
-        .select('*')
-        .gte('transaction_date', startDateStr)
+      const { rows: allTx, error } = await readCountedRows<FinancialTransaction>(() => {
+        let query = supabase
+          .from('financial_transactions')
+          .select('*')
+          .gte('transaction_date', startDateStr)
 
-      if (data.satelliteId) {
-        query = query.eq('satellite_id', data.satelliteId)
-      }
+        if (data.satelliteId) {
+          query = query.eq('satellite_id', data.satelliteId)
+        }
 
-      const { data: transactions, error } = await query.order('transaction_date', {
-        ascending: true,
+        return query.order('transaction_date', { ascending: true })
       })
 
       if (error) {
         console.error('Error fetching chart data:', error)
         throw new Error('Failed to fetch chart data')
       }
-
-      const allTx = (transactions || []) as FinancialTransaction[]
 
       // Monthly income vs expenses
       const monthlyMap: Record<string, { income: number; expenses: number }> = {}
@@ -532,13 +656,14 @@ export interface TitheInsights {
   expensesChange: number
 }
 
-export const getTitheInsights = createServerFn({ method: 'GET' })
+export const getTitheInsights = createServerFn({ method: 'POST' })
   .inputValidator(
     (data: { accessToken: string; satelliteId?: string }) =>
       z.object({ accessToken: z.string(), satelliteId: z.string().uuid().optional() }).parse(data)
   )
   .handler(async ({ data }): Promise<TitheInsights> => {
-    await requirePermission(data.accessToken, 'finances.read')
+    const caller = await requirePermission(data.accessToken, 'finances.read')
+    await requireFinanceUnlock(caller)
     const supabase = createServerAdminClient()
 
     const today = churchToday()
@@ -557,24 +682,22 @@ export const getTitheInsights = createServerFn({ method: 'GET' })
     const prevStart = `${prevYear}-${String(prevMonthNum).padStart(2, '0')}-01`
 
     // Fetch both months in parallel
-    let currentQuery = supabase
-      .from('financial_transactions')
-      .select('transaction_type, category, amount')
-      .gte('transaction_date', currentStart)
-      .lt('transaction_date', nextMonth)
+    type InsightRow = { transaction_type: string; category: string; amount: number }
+    const readRange = (start: string, end: string) =>
+      readCountedRows<InsightRow>(() => {
+        let query = supabase
+          .from('financial_transactions')
+          .select('transaction_type, category, amount')
+          .gte('transaction_date', start)
+          .lt('transaction_date', end)
+        if (data.satelliteId) query = query.eq('satellite_id', data.satelliteId)
+        return query
+      })
 
-    let prevQuery = supabase
-      .from('financial_transactions')
-      .select('transaction_type, category, amount')
-      .gte('transaction_date', prevStart)
-      .lt('transaction_date', currentStart)
-
-    if (data.satelliteId) {
-      currentQuery = currentQuery.eq('satellite_id', data.satelliteId)
-      prevQuery = prevQuery.eq('satellite_id', data.satelliteId)
-    }
-
-    const [currentRes, prevRes] = await Promise.all([currentQuery, prevQuery])
+    const [currentRes, prevRes] = await Promise.all([
+      readRange(currentStart, nextMonth),
+      readRange(prevStart, currentStart),
+    ])
 
     if (currentRes.error) throw new Error('Failed to fetch current month data')
     if (prevRes.error) throw new Error('Failed to fetch previous month data')
@@ -595,8 +718,8 @@ export const getTitheInsights = createServerFn({ method: 'GET' })
       return { tithe, offering, missions, totalIncome, totalExpenses }
     }
 
-    const current = summarize(currentRes.data || [])
-    const prev = summarize(prevRes.data || [])
+    const current = summarize(currentRes.rows)
+    const prev = summarize(prevRes.rows)
 
     const pctChange = (curr: number, previous: number) =>
       previous === 0 ? (curr > 0 ? 100 : 0) : Math.round(((curr - previous) / previous) * 100)
@@ -633,7 +756,7 @@ const givingStatementSchema = z.object({
   endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date').optional(),
 })
 
-export const getMyGivingStatement = createServerFn({ method: 'GET' })
+export const getMyGivingStatement = createServerFn({ method: 'POST' })
   .inputValidator((data: z.infer<typeof givingStatementSchema>) =>
     givingStatementSchema.parse(data)
   )
@@ -660,26 +783,6 @@ export const getMyGivingStatement = createServerFn({ method: 'GET' })
     const member = memberRow as unknown as { id: string; name: string } | null
     if (!member) return null
 
-    let query = supabase
-      .from('financial_transactions')
-      .select(
-        'id, transaction_date, category, amount, reference_number, description, satellite:satellites!financial_transactions_satellite_id_fkey(name)'
-      )
-      .eq('member_id', profile.member_id)
-      .eq('transaction_type', 'income')
-
-    if (data.startDate) query = query.gte('transaction_date', data.startDate)
-    if (data.endDate) query = query.lte('transaction_date', data.endDate)
-
-    query = query.order('transaction_date', { ascending: false })
-
-    const { data: rows, error } = await query
-
-    if (error) {
-      console.error('Error loading giving statement:', error)
-      throw new Error('Failed to load giving statement')
-    }
-
     type Row = {
       id: string
       transaction_date: string
@@ -690,7 +793,26 @@ export const getMyGivingStatement = createServerFn({ method: 'GET' })
       satellite: { name: string } | null
     }
 
-    const txs = (rows ?? []) as unknown as Row[]
+    const memberId = profile.member_id
+    const { rows: txs, error } = await readCountedRows<Row>(() => {
+      let query = supabase
+        .from('financial_transactions')
+        .select(
+          'id, transaction_date, category, amount, reference_number, description, satellite:satellites!financial_transactions_satellite_id_fkey(name)'
+        )
+        .eq('member_id', memberId)
+        .eq('transaction_type', 'income')
+
+      if (data.startDate) query = query.gte('transaction_date', data.startDate)
+      if (data.endDate) query = query.lte('transaction_date', data.endDate)
+
+      return query.order('transaction_date', { ascending: false })
+    })
+
+    if (error) {
+      console.error('Error loading giving statement:', error)
+      throw new Error('Failed to load giving statement')
+    }
 
     const entries: MemberGivingEntry[] = []
     const categoryMap = new Map<string, { amount: number; count: number }>()

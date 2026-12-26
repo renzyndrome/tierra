@@ -291,7 +291,7 @@ const optionalPropheticPrompt = z.string().trim().max(200).optional().nullable()
 // SERVICE TYPES
 // ============================================
 
-export const getServiceTypes = createServerFn({ method: 'GET' })
+export const getServiceTypes = createServerFn({ method: 'POST' })
   .inputValidator((input: { accessToken: string }) =>
     z.object({ accessToken: z.string() }).parse(input),
   )
@@ -362,7 +362,7 @@ const sessionListSchema = z.object({
   limit: z.number().min(1).max(200).default(50),
 })
 
-export const getSessions = createServerFn({ method: 'GET' })
+export const getSessions = createServerFn({ method: 'POST' })
   .inputValidator((data: z.infer<typeof sessionListSchema>) => sessionListSchema.parse(data))
   .handler(async ({ data }): Promise<ServiceSessionWithRelations[]> => {
     await requirePermission(data.accessToken, 'registration.read')
@@ -419,7 +419,7 @@ export const getSessions = createServerFn({ method: 'GET' })
     }))
   })
 
-export const getSessionDetail = createServerFn({ method: 'GET' })
+export const getSessionDetail = createServerFn({ method: 'POST' })
   .inputValidator((input: { accessToken: string; sessionId: string }) =>
     z.object({ accessToken: z.string(), sessionId: z.string().uuid() }).parse(input),
   )
@@ -601,7 +601,7 @@ export const closeOverdueSessions = createServerFn({ method: 'POST' })
 // ============================================
 
 // Public: resolve QR token -> minimal session info for the check-in page.
-export const getCheckinSession = createServerFn({ method: 'GET' })
+export const getCheckinSession = createServerFn({ method: 'POST' })
   .inputValidator((input: { qrToken: string }) =>
     z.object({ qrToken: z.string().min(1) }).parse(input),
   )
@@ -652,7 +652,7 @@ export const getCheckinSession = createServerFn({ method: 'GET' })
 // Public: display data for the projectable QR screen (/display/<token>). Keyed
 // by the unguessable qr_token so a tech-booth screen can show it WITHOUT an
 // admin login. Returns only non-sensitive display fields + the live counter.
-export const getPublicSessionDisplay = createServerFn({ method: 'GET' })
+export const getPublicSessionDisplay = createServerFn({ method: 'POST' })
   .inputValidator((input: { qrToken: string }) =>
     z.object({ qrToken: z.string().min(1) }).parse(input),
   )
@@ -943,7 +943,7 @@ async function linkCheckIn(
 // Staff directory search for manual check-in. Uses the service-role client:
 // members RLS only allows signed-in sessions, and a server function has no
 // user session, so the anon client silently returns zero rows.
-export const searchMembersForCheckin = createServerFn({ method: 'GET' })
+export const searchMembersForCheckin = createServerFn({ method: 'POST' })
   .inputValidator((input: { accessToken: string; query: string }) =>
     z
       .object({ accessToken: z.string(), query: z.string().trim().min(2).max(100) })
@@ -959,7 +959,7 @@ export const searchMembersForCheckin = createServerFn({ method: 'GET' })
 // Staff search companion: when the plain name search finds few members, suggest
 // likely ones by initials, surname, similar spelling, or an exact email or
 // phone, re-ranked by Jev when configured. Read-only.
-export const suggestMembersForCheckin = createServerFn({ method: 'GET' })
+export const suggestMembersForCheckin = createServerFn({ method: 'POST' })
   .inputValidator((input: { accessToken: string; query: string }) =>
     z
       .object({ accessToken: z.string(), query: z.string().trim().min(2).max(100) })
@@ -1129,7 +1129,7 @@ export const manualCheckIn = createServerFn({ method: 'POST' })
 // SESSION CHECK-INS LIST
 // ============================================
 
-export const getSessionCheckins = createServerFn({ method: 'GET' })
+export const getSessionCheckins = createServerFn({ method: 'POST' })
   .inputValidator((input: { accessToken: string; sessionId: string }) =>
     z.object({ accessToken: z.string(), sessionId: z.string().uuid() }).parse(input),
   )
@@ -1154,7 +1154,7 @@ export const getSessionCheckins = createServerFn({ method: 'GET' })
 // MATCH QUEUE
 // ============================================
 
-export const getPendingMatches = createServerFn({ method: 'GET' })
+export const getPendingMatches = createServerFn({ method: 'POST' })
   .inputValidator((input: { accessToken: string; sessionId?: string }) =>
     z.object({ accessToken: z.string(), sessionId: z.string().uuid().optional() }).parse(input),
   )
@@ -1553,7 +1553,7 @@ const statsSchema = z.object({
   to: z.string().optional(),
 })
 
-export const getAttendanceStats = createServerFn({ method: 'GET' })
+export const getAttendanceStats = createServerFn({ method: 'POST' })
   .inputValidator((data: z.infer<typeof statsSchema>) => statsSchema.parse(data))
   .handler(async ({ data }): Promise<AttendanceStats> => {
     await requirePermission(data.accessToken, 'registration.read')
@@ -1738,7 +1738,7 @@ async function loadMemberAttendance(
 }
 
 // Staff-facing: attendance history for any member (registration.read).
-export const getMemberAttendance = createServerFn({ method: 'GET' })
+export const getMemberAttendance = createServerFn({ method: 'POST' })
   .inputValidator((input: { accessToken: string; memberId: string }) =>
     z.object({ accessToken: z.string(), memberId: z.string().uuid() }).parse(input),
   )
@@ -1749,7 +1749,7 @@ export const getMemberAttendance = createServerFn({ method: 'GET' })
   })
 
 // Member self-view: attendance for the caller's own linked member profile.
-export const getMyAttendance = createServerFn({ method: 'GET' })
+export const getMyAttendance = createServerFn({ method: 'POST' })
   .inputValidator((input: { accessToken: string }) =>
     z.object({ accessToken: z.string() }).parse(input),
   )

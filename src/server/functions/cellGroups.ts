@@ -55,7 +55,7 @@ const cellGroupUpdateSchema = cellGroupInsertSchema.partial()
 // GET ALL QUEST CIRCLES (simple list for dropdowns)
 // ============================================
 
-export const getAllCellGroups = createServerFn({ method: 'GET' })
+export const getAllCellGroups = createServerFn({ method: 'POST' })
   .inputValidator((data: { accessToken: string; activeOnly?: boolean }) =>
     z.object({ accessToken: z.string(), activeOnly: z.boolean().optional().default(true) }).parse(data)
   )
@@ -86,7 +86,7 @@ export const getAllCellGroups = createServerFn({ method: 'GET' })
 // GET QUEST CIRCLE WITH RELATIONS
 // ============================================
 
-export const getCellGroupWithRelations = createServerFn({ method: 'GET' })
+export const getCellGroupWithRelations = createServerFn({ method: 'POST' })
   .inputValidator((data: { accessToken: string; id: string }) =>
     z.object({ accessToken: z.string(), id: z.string().uuid() }).parse(data)
   )

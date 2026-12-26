@@ -7,6 +7,8 @@ import { useState, useEffect, useCallback } from 'react'
 import { useAuth } from '../../components/AuthProvider'
 import { usePermissionCheck } from '../../lib/useLivePermission'
 import { PermissionCheckFailed } from '../../components/ProtectedRoute'
+import { FinancePinGate } from '../../components/FinancePinGate'
+import { isFinancePinRequired } from '../../lib/financePinRules'
 import {
   EXPENSE_REPORT_STATUS_LABELS,
   EXPENSE_REPORT_STATUS_BADGE,
@@ -62,6 +64,8 @@ function ReportRequestsPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [rowBusyId, setRowBusyId] = useState<string | null>(null)
+  // Set when the server reports no active PIN unlock.
+  const [pinRequired, setPinRequired] = useState(false)
 
   // Reject dialog
   const [rejectingId, setRejectingId] = useState<string | null>(null)
@@ -84,6 +88,7 @@ function ReportRequestsPage() {
       })
       setRequests(rows)
     } catch (err) {
+      if (isFinancePinRequired(err)) return setPinRequired(true)
       setError(err instanceof Error ? err.message : 'Failed to load requests')
     } finally {
       setLoading(false)
@@ -102,6 +107,7 @@ function ReportRequestsPage() {
       await releaseExpenseReportRequest({ data: { accessToken, id } })
       await loadData()
     } catch (err) {
+      if (isFinancePinRequired(err)) return setPinRequired(true)
       setError(err instanceof Error ? err.message : 'Failed to release report')
     } finally {
       setRowBusyId(null)
@@ -120,6 +126,7 @@ function ReportRequestsPage() {
       setRejectNote('')
       await loadData()
     } catch (err) {
+      if (isFinancePinRequired(err)) return setPinRequired(true)
       setError(err instanceof Error ? err.message : 'Failed to reject request')
     } finally {
       setRowBusyId(null)
@@ -141,6 +148,17 @@ function ReportRequestsPage() {
         <p className="text-gray-600">Not permitted to view finance requests.</p>
         <Link to="/finances" className="text-[#8B1538] hover:underline">Back to Finances</Link>
       </div>
+    )
+  }
+
+  if (pinRequired) {
+    return (
+      <FinancePinGate
+        onUnlock={() => {
+          setPinRequired(false)
+          loadData()
+        }}
+      />
     )
   }
 

@@ -10,13 +10,16 @@ import {
   getTitheInsights,
   createFinancialTransaction,
   updateFinancialTransaction,
-  deleteFinancialTransaction,
+  voidFinancialTransaction,
+  restoreFinancialTransaction,
 } from '../../server/functions/finances'
 import type { TitheInsights } from '../../server/functions/finances'
 import { supabase } from '../../lib/supabase'
 import { useRefetchOnFocus } from '../../lib/useRefetchOnFocus'
 import { uploadReceipt } from '../../lib/storage'
 import { churchToday } from '../../lib/sessionSchedule'
+import { isFinancePinRequired } from '../../lib/financePinRules'
+import { AUDIT_FAILED_MESSAGE, isCounted, voidReasonSchema, VOID_REASON_MESSAGE } from '../../lib/financeLedger'
 import { optionalTextFields } from '../../lib/transactionForm'
 import { fetchAllTransactions, transactionsToCsv } from '../../lib/financeExport'
 import type {
@@ -42,6 +45,7 @@ import { Button } from '../../components/ui/button'
 import { Input } from '../../components/ui/input'
 import { Label } from '../../components/ui/label'
 import { Textarea } from '../../components/ui/textarea'
+import { Switch } from '../../components/ui/switch'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/ui/tabs'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table'
 import {
@@ -100,11 +104,16 @@ function FinancesPage() {
   const latestListLoad = useRef(0)
   const [activeTab, setActiveTab] = useState('overview')
   const [showFormDialog, setShowFormDialog] = useState(false)
-  const [showDeleteDialog, setShowDeleteDialog] = useState(false)
+  const [showVoidDialog, setShowVoidDialog] = useState(false)
   const [editingTransaction, setEditingTransaction] = useState<FinancialTransactionWithRelations | null>(null)
-  const [transactionToDelete, setTransactionToDelete] = useState<FinancialTransactionWithRelations | null>(null)
+  const [transactionToVoid, setTransactionToVoid] = useState<FinancialTransactionWithRelations | null>(null)
+  const [voidReason, setVoidReason] = useState('')
+  const [voidError, setVoidError] = useState('')
+  // A failed restore, or a saved change with no audit record.
+  const [actionError, setActionError] = useState('')
   const [isSaving, setIsSaving] = useState(false)
-  const [isDeleting, setIsDeleting] = useState(false)
+  const [isVoiding, setIsVoiding] = useState(false)
+  const [isRestoring, setIsRestoring] = useState(false)
 
   // Chart type state
   const [trendChartType, setTrendChartType] = useState<'bar' | 'line' | 'area'>('bar')
@@ -124,6 +133,7 @@ function FinancesPage() {
   const [filterMinAmount, setFilterMinAmount] = useState<string>('')
   const [filterMaxAmount, setFilterMaxAmount] = useState<string>('')
   const [filterHasReceipt, setFilterHasReceipt] = useState<string>('')
+  const [showVoided, setShowVoided] = useState(false)
   const [txSortBy, setTxSortBy] = useState<'transaction_date' | 'amount' | 'created_at'>('transaction_date')
   const [txSortOrder, setTxSortOrder] = useState<'asc' | 'desc'>('desc')
   const [selectedTransaction, setSelectedTransaction] = useState<FinancialTransactionWithRelations | null>(null)
@@ -149,6 +159,7 @@ function FinancesPage() {
 
   const viewCheck = usePermissionCheck()('finances.read')
   const canViewFinances = viewCheck === true
+  const canWriteFinances = usePermissionCheck()('finances.write') === true
   const userSatelliteId = profile?.role === 'satellite' ? profile.satellite_id : null
 
   // Redirect if not authenticated
@@ -218,8 +229,11 @@ function FinancesPage() {
       setInsights(insightsRes)
       setOverviewFailed(false)
     } catch (error) {
+      if (id !== latestOverviewLoad.current) return
+      // Unlock expired: back to the PIN prompt.
+      if (isFinancePinRequired(error)) return setIsPinAuthenticated(false)
       console.error('Error fetching overview:', error)
-      if (id === latestOverviewLoad.current) setOverviewFailed(true)
+      setOverviewFailed(true)
     } finally {
       if (id === latestOverviewLoad.current) setIsLoading(false)
     }
@@ -240,10 +254,11 @@ function FinancesPage() {
       minAmount: minAmt && minAmt > 0 ? minAmt : undefined,
       maxAmount: maxAmt && maxAmt > 0 ? maxAmt : undefined,
       hasReceipt: filterHasReceipt === 'yes' ? true : filterHasReceipt === 'no' ? false : undefined,
+      showVoided,
       sortBy: txSortBy,
       sortOrder: txSortOrder,
     }
-  }, [filterSatelliteId, filterType, filterCategory, filterSearch, filterStartDate, filterEndDate, filterMemberId, filterMinAmount, filterMaxAmount, filterHasReceipt, txSortBy, txSortOrder])
+  }, [filterSatelliteId, filterType, filterCategory, filterSearch, filterStartDate, filterEndDate, filterMemberId, filterMinAmount, filterMaxAmount, filterHasReceipt, showVoided, txSortBy, txSortOrder])
 
   // Fetch transactions list
   const fetchTransactions = useCallback(async () => {
@@ -257,8 +272,10 @@ function FinancesPage() {
       setTransactions(res)
       setListFailed(false)
     } catch (error) {
+      if (id !== latestListLoad.current) return
+      if (isFinancePinRequired(error)) return setIsPinAuthenticated(false)
       console.error('Error fetching transactions:', error)
-      if (id === latestListLoad.current) setListFailed(true)
+      setListFailed(true)
     }
   }, [accessToken, listFilters, currentPage])
 
@@ -278,22 +295,22 @@ function FinancesPage() {
 
   // Fetch overview when overview-relevant filters change (satellite, date range)
   useEffect(() => {
-    if (!isAuthenticated) return
+    if (!isAuthenticated || !isPinAuthenticated) return
     setIsLoading(true)
     fetchOverviewData()
-  }, [isAuthenticated, fetchOverviewData])
+  }, [isAuthenticated, isPinAuthenticated, fetchOverviewData])
 
   // Fetch transactions when any filter changes (search, type, category, page, etc.)
   useEffect(() => {
-    if (!isAuthenticated) return
+    if (!isAuthenticated || !isPinAuthenticated) return
     fetchTransactions()
-  }, [isAuthenticated, fetchTransactions])
+  }, [isAuthenticated, isPinAuthenticated, fetchTransactions])
 
   // Silently refresh when returning to this tab (both fetchers are non-blocking).
   useRefetchOnFocus(() => {
     fetchOverviewData()
     fetchTransactions()
-  }, isAuthenticated)
+  }, isAuthenticated && isPinAuthenticated)
 
   // Get default satellite id
   const getDefaultSatelliteId = () => {
@@ -388,6 +405,7 @@ function FinancesPage() {
 
       if (!accessToken) throw new Error('Your session has expired. Please sign in again.')
 
+      setActionError('')
       if (editingTransaction) {
         await updateFinancialTransaction({
           data: { accessToken, id: editingTransaction.id, updates: payload },
@@ -400,28 +418,88 @@ function FinancesPage() {
       resetForm()
       await Promise.all([fetchOverviewData(), fetchTransactions()])
     } catch (error) {
+      if (isFinancePinRequired(error)) return setIsPinAuthenticated(false)
       console.error('Error saving transaction:', error)
       const msg = error instanceof Error ? error.message : 'Unknown error'
-      setFormError(`Failed to save transaction: ${msg}`)
+      if (msg === AUDIT_FAILED_MESSAGE) {
+        // Saved already: close the form so it is not saved twice.
+        await finishUnaudited()
+        setShowFormDialog(false)
+        resetForm()
+      } else {
+        setFormError(`Failed to save transaction: ${msg}`)
+      }
     } finally {
       setIsSaving(false)
     }
   }
 
-  // Delete transaction
-  const handleDeleteTransaction = async () => {
-    if (!transactionToDelete) return
+  // The change is saved but has no audit record: say so and reload.
+  const finishUnaudited = async () => {
+    setActionError(AUDIT_FAILED_MESSAGE)
+    await Promise.all([fetchOverviewData(), fetchTransactions()])
+  }
+
+  const openVoidDialog = (tx: FinancialTransactionWithRelations) => {
+    setTransactionToVoid(tx)
+    setVoidReason('')
+    setVoidError('')
+    setShowVoidDialog(true)
+  }
+
+  const closeVoidDialog = () => {
+    setShowVoidDialog(false)
+    setTransactionToVoid(null)
+  }
+
+  // Void transaction
+  const handleVoidTransaction = async () => {
+    if (!transactionToVoid) return
     if (!accessToken) return
-    setIsDeleting(true)
+    if (!voidReasonSchema.safeParse(voidReason).success) return setVoidError(VOID_REASON_MESSAGE)
+    setVoidError('')
+    setActionError('')
+    setIsVoiding(true)
     try {
-      await deleteFinancialTransaction({ data: { accessToken, id: transactionToDelete.id } })
-      setShowDeleteDialog(false)
-      setTransactionToDelete(null)
+      await voidFinancialTransaction({
+        data: { accessToken, id: transactionToVoid.id, reason: voidReason.trim() },
+      })
+      closeVoidDialog()
       await Promise.all([fetchOverviewData(), fetchTransactions()])
     } catch (error) {
-      console.error('Error deleting transaction:', error)
+      if (isFinancePinRequired(error)) return setIsPinAuthenticated(false)
+      console.error('Error voiding transaction:', error)
+      if (error instanceof Error && error.message === AUDIT_FAILED_MESSAGE) {
+        closeVoidDialog()
+        await finishUnaudited()
+      } else {
+        setVoidError('Void failed. Reload the list, then retry.')
+      }
     } finally {
-      setIsDeleting(false)
+      setIsVoiding(false)
+    }
+  }
+
+  // Restore a voided transaction
+  const handleRestoreTransaction = async (tx: FinancialTransactionWithRelations) => {
+    if (!accessToken || isRestoring) return
+    setActionError('')
+    setIsRestoring(true)
+    try {
+      await restoreFinancialTransaction({ data: { accessToken, id: tx.id } })
+      setSelectedTransaction(null)
+      await Promise.all([fetchOverviewData(), fetchTransactions()])
+    } catch (error) {
+      if (isFinancePinRequired(error)) return setIsPinAuthenticated(false)
+      console.error('Error restoring transaction:', error)
+      if (error instanceof Error && error.message === AUDIT_FAILED_MESSAGE) {
+        setSelectedTransaction(null)
+        await finishUnaudited()
+      } else {
+        setActionError('Restore failed. Reload the list, then retry.')
+      }
+    } finally {
+      setIsRestoring(false)
     }
   }
 
@@ -432,7 +510,8 @@ function FinancesPage() {
     setExportFailed(false)
     try {
       const rows = await fetchAllTransactions((page) =>
-        getFinancialTransactions({ data: { accessToken, ...listFilters, page, limit: 100 } }),
+        // Voided rows never go into the file, shown in the list or not.
+        getFinancialTransactions({ data: { accessToken, ...listFilters, showVoided: false, page, limit: 100 } }),
       )
       const blob = new Blob([transactionsToCsv(rows)], { type: 'text/csv;charset=utf-8;' })
       const link = document.createElement('a')
@@ -441,6 +520,7 @@ function FinancesPage() {
       link.click()
       URL.revokeObjectURL(link.href)
     } catch (error) {
+      if (isFinancePinRequired(error)) return setIsPinAuthenticated(false)
       console.error('Error exporting transactions:', error)
       setExportFailed(true)
     } finally {
@@ -520,6 +600,9 @@ function FinancesPage() {
           {exportFailed && (
             <p role="alert" className="text-sm text-red-600 mt-2">Export failed. Retry.</p>
           )}
+          {actionError && (
+            <p role="alert" className="text-sm text-red-600 mt-2">{actionError}</p>
+          )}
 
           {/* Filters */}
           <div className="flex flex-wrap gap-3 mt-4">
@@ -595,7 +678,7 @@ function FinancesPage() {
                 </div>
               )}
             </div>
-            {(filterSatelliteId || filterStartDate || filterEndDate || filterType || filterCategory || filterSearch || filterMemberId || filterMinAmount || filterMaxAmount || filterHasReceipt) && (
+            {(filterSatelliteId || filterStartDate || filterEndDate || filterType || filterCategory || filterSearch || filterMemberId || filterMinAmount || filterMaxAmount || filterHasReceipt || showVoided) && (
               <Button
                 variant="outline"
                 size="sm"
@@ -611,6 +694,8 @@ function FinancesPage() {
                   setFilterMinAmount('')
                   setFilterMaxAmount('')
                   setFilterHasReceipt('')
+                  setShowVoided(false)
+                  setSelectedTransaction(null)
                   setTxSortBy('transaction_date')
                   setTxSortOrder('desc')
                   setCurrentPage(1)
@@ -1245,6 +1330,17 @@ function FinancesPage() {
                         >
                           {txSortOrder === 'asc' ? '↑ Asc' : '↓ Desc'}
                         </button>
+                        <label className="flex items-center gap-2 px-1 py-1.5 text-sm">
+                          <Switch
+                            checked={showVoided}
+                            onCheckedChange={(checked) => {
+                              setShowVoided(checked)
+                              setSelectedTransaction(null)
+                              setCurrentPage(1)
+                            }}
+                          />
+                          Show voided
+                        </label>
                       </div>
 
                       {/* Active filter tags */}
@@ -1388,6 +1484,7 @@ function FinancesPage() {
                                           <div>
                                             <p className="text-sm font-medium">{tx.category}</p>
                                             <p className="text-xs text-gray-400">{tx.transaction_type === 'income' ? 'Income' : 'Expense'}</p>
+                                            {!isCounted(tx) && <VoidedBadge />}
                                           </div>
                                         </div>
                                       </TableCell>
@@ -1404,10 +1501,13 @@ function FinancesPage() {
                                             )}
                                             {tx.reference_number && <span className="text-xs text-gray-400">· #{tx.reference_number}</span>}
                                           </div>
+                                          {!isCounted(tx) && (
+                                            <p className="text-xs text-gray-500 truncate max-w-[250px]">Reason: {tx.void_reason}</p>
+                                          )}
                                         </div>
                                       </TableCell>
                                       <TableCell className="pr-6 text-right">
-                                        <span className={`text-sm font-semibold ${tx.transaction_type === 'income' ? 'text-emerald-600' : 'text-red-600'}`}>
+                                        <span className={`text-sm font-semibold ${!isCounted(tx) ? 'text-gray-400 line-through' : tx.transaction_type === 'income' ? 'text-emerald-600' : 'text-red-600'}`}>
                                           {tx.transaction_type === 'income' ? '+' : '-'}{formatCurrency(Number(tx.amount))}
                                         </span>
                                       </TableCell>
@@ -1481,6 +1581,12 @@ function FinancesPage() {
 
                           {/* Fields */}
                           <div className="space-y-3 text-sm">
+                            {!isCounted(selectedTransaction) && (
+                              <div>
+                                <VoidedBadge />
+                                <p className="mt-1 text-gray-700">Reason: {selectedTransaction.void_reason}</p>
+                              </div>
+                            )}
                             <div className="flex justify-between">
                               <span className="text-gray-500">Date</span>
                               <span className="font-medium">{new Date(selectedTransaction.transaction_date + 'T00:00:00').toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}</span>
@@ -1537,27 +1643,40 @@ function FinancesPage() {
                           </div>
 
                           {/* Actions */}
-                          <div className="flex gap-2 pt-2 border-t">
-                            <Button
-                              size="sm"
-                              className="flex-1"
-                              onClick={() => { openEditTransaction(selectedTransaction); setSelectedTransaction(null) }}
-                            >
-                              Edit
-                            </Button>
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              className="flex-1 text-red-600 border-red-200 hover:bg-red-50"
-                              onClick={() => {
-                                setTransactionToDelete(selectedTransaction)
-                                setShowDeleteDialog(true)
-                                setSelectedTransaction(null)
-                              }}
-                            >
-                              Delete
-                            </Button>
-                          </div>
+                          {isCounted(selectedTransaction) ? (
+                            <div className="flex gap-2 pt-2 border-t">
+                              <Button
+                                size="sm"
+                                className="flex-1"
+                                onClick={() => { openEditTransaction(selectedTransaction); setSelectedTransaction(null) }}
+                              >
+                                Edit
+                              </Button>
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                className="flex-1 text-red-600 border-red-200 hover:bg-red-50"
+                                onClick={() => {
+                                  openVoidDialog(selectedTransaction)
+                                  setSelectedTransaction(null)
+                                }}
+                              >
+                                Void
+                              </Button>
+                            </div>
+                          ) : canWriteFinances ? (
+                            <div className="flex gap-2 pt-2 border-t">
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                className="flex-1"
+                                disabled={isRestoring}
+                                onClick={() => handleRestoreTransaction(selectedTransaction)}
+                              >
+                                {isRestoring ? 'Restoring...' : 'Restore'}
+                              </Button>
+                            </div>
+                          ) : null}
                         </CardContent>
                       </Card>
                     )}
@@ -1803,31 +1922,51 @@ function FinancesPage() {
         </DialogContent>
       </Dialog>
 
-      {/* Delete Confirmation Dialog */}
-      <Dialog open={showDeleteDialog} onOpenChange={setShowDeleteDialog}>
+      {/* Void Dialog */}
+      <Dialog open={showVoidDialog} onOpenChange={(open) => { if (!open) closeVoidDialog() }}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Delete Transaction</DialogTitle>
+            <DialogTitle>Void Transaction</DialogTitle>
             <DialogDescription>
-              Are you sure you want to delete this {transactionToDelete?.transaction_type} transaction
-              for {transactionToDelete ? formatCurrency(Number(transactionToDelete.amount)) : ''}?
-              This action cannot be undone.
+              {transactionToVoid?.transaction_type === 'expense' ? 'Expense' : 'Income'},{' '}
+              {transactionToVoid ? formatCurrency(Number(transactionToVoid.amount)) : ''}. Leaves all totals.
             </DialogDescription>
           </DialogHeader>
+          <div>
+            <Label htmlFor="void-reason">Void reason</Label>
+            <Textarea
+              id="void-reason"
+              value={voidReason}
+              onChange={(e) => setVoidReason(e.target.value)}
+              maxLength={200}
+              rows={2}
+            />
+            {voidError && (
+              <p role="alert" className="text-sm text-red-600 mt-1">{voidError}</p>
+            )}
+          </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setShowDeleteDialog(false)}>Cancel</Button>
+            <Button variant="outline" onClick={closeVoidDialog}>Cancel</Button>
             <Button
               variant="outline"
               className="text-red-600 border-red-200 hover:bg-red-50"
-              onClick={handleDeleteTransaction}
-              disabled={isDeleting}
+              onClick={handleVoidTransaction}
+              disabled={isVoiding}
             >
-              {isDeleting ? 'Deleting...' : 'Delete'}
+              {isVoiding ? 'Voiding...' : 'Void'}
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
     </div>
+  )
+}
+
+function VoidedBadge() {
+  return (
+    <span className="inline-block mt-0.5 px-2 py-0.5 rounded-full text-xs font-medium bg-gray-200 text-gray-700">
+      Voided
+    </span>
   )
 }
 
