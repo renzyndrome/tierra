@@ -71,7 +71,7 @@ const STATUS_FILTERS: { value: '' | BorrowStatus; label: string }[] = [
 const selectClass = 'flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm'
 
 function fmtDate(dateStr: string | null | undefined): string {
-  if (!dateStr) return '—'
+  if (!dateStr) return '-'
   try {
     const iso = dateStr.length === 10 ? dateStr + 'T00:00:00' : dateStr
     return new Date(iso).toLocaleDateString('en-PH', { month: 'short', day: 'numeric', year: 'numeric' })
@@ -137,7 +137,7 @@ function BorrowRequestsPage() {
       })
       setRequests(rows)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load requests')
+      setError(err instanceof Error ? err.message : 'Requests failed to load. Retry.')
     } finally {
       setLoading(false)
     }
@@ -185,7 +185,7 @@ function BorrowRequestsPage() {
       return
     }
     if (!form.borrower_member_id && !form.borrower_name.trim()) {
-      alert('Select a responsible borrower or enter a name')
+      alert('Responsible borrower missing. Select a member or enter a name.')
       return
     }
     if (form.destination_type === 'satellite' && !form.destination_satellite_id) {
@@ -215,7 +215,7 @@ function BorrowRequestsPage() {
       setForm(emptyForm())
       await load()
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Failed to submit request')
+      alert(err instanceof Error ? err.message : 'Request not submitted. Retry.')
     } finally {
       setSaving(false)
     }
@@ -227,7 +227,7 @@ function BorrowRequestsPage() {
       await fn()
       await load()
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Action failed')
+      alert(err instanceof Error ? err.message : 'Action failed. Retry.')
     }
   }
 
@@ -235,14 +235,14 @@ function BorrowRequestsPage() {
     runAction(() => approveBorrowRequest({ data: { accessToken: accessToken!, id } }))
 
   const handleReject = (id: string) => {
-    const notes = window.prompt('Reason for rejection (optional):')
+    const notes = window.prompt('Rejection reason (optional):')
     // null = Cancel on the prompt. An empty reason still rejects.
     if (notes === null) return
     return runAction(() => rejectBorrowRequest({ data: { accessToken: accessToken!, id, notes } }))
   }
 
   const handleCancel = (id: string) => {
-    if (!confirm('Cancel this request?')) return
+    if (!confirm('Cancel request. No undo.')) return
     return runAction(() => cancelBorrowRequest({ data: { accessToken: accessToken!, id } }))
   }
 
@@ -267,7 +267,7 @@ function BorrowRequestsPage() {
       setConditionAction(null)
       await load()
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Action failed')
+      alert(err instanceof Error ? err.message : 'Action failed. Retry.')
     } finally {
       setConditionSaving(false)
     }
@@ -277,7 +277,7 @@ function BorrowRequestsPage() {
     <div className="max-w-5xl mx-auto p-4 sm:p-6 space-y-5">
       <div className="flex items-center justify-between gap-3">
         <div>
-          <Link to="/admin" className="text-sm text-[#8B1538] hover:underline">← Back to Inventory</Link>
+          <Link to="/admin" search={{ tab: 'inventory' }} className="text-sm text-[#8B1538] hover:underline">← Back to Inventory</Link>
           <h1 className="text-xl font-bold text-gray-900 mt-1">Borrow &amp; Deployment Requests</h1>
           <p className="text-sm text-gray-500">
             {pendingCount > 0 ? `${pendingCount} pending approval` : 'No pending approvals'}
@@ -332,7 +332,7 @@ function BorrowRequestsPage() {
                       </span>
                     </div>
                     <p className="text-sm text-gray-700 mt-1">
-                      Responsible: <span className="font-medium">{r.borrower?.name || r.borrower_name || '—'}</span>
+                      Responsible: <span className="font-medium">{r.borrower?.name || r.borrower_name || '-'}</span>
                     </p>
                     <div className="flex flex-wrap gap-x-4 gap-y-0.5 mt-1 text-xs text-gray-500">
                       <span>
@@ -347,7 +347,7 @@ function BorrowRequestsPage() {
                     {r.purpose && <p className="text-xs text-gray-500 mt-1">Purpose: {r.purpose}</p>}
                     {(r.condition_before || r.condition_after) && (
                       <p className="text-xs text-gray-500 mt-1">
-                        Condition: {r.condition_before ?? '—'} → {r.condition_after ?? '—'}
+                        Condition: {r.condition_before ?? '-'} → {r.condition_after ?? '-'}
                       </p>
                     )}
                     {r.status === 'rejected' && r.notes && (
@@ -389,8 +389,8 @@ function BorrowRequestsPage() {
           <div className="space-y-4 py-2">
             <div className="grid grid-cols-3 gap-3">
               <div className="col-span-2">
-                <Label className="mb-1.5">Item *</Label>
-                <Combobox
+                <Label htmlFor="req-item" className="mb-1.5">Item *</Label>
+                <Combobox id="req-item"
                   placeholder="Search item…"
                   options={items.map((it) => ({ value: it.id, label: `${it.name} (${it.location})` }))}
                   value={form.item_id}
@@ -398,8 +398,8 @@ function BorrowRequestsPage() {
                 />
               </div>
               <div>
-                <Label className="mb-1.5">Qty</Label>
-                <Input
+                <Label htmlFor="req-qty" className="mb-1.5">Qty</Label>
+                <Input id="req-qty"
                   type="number"
                   min="1"
                   value={form.quantity}
@@ -409,8 +409,8 @@ function BorrowRequestsPage() {
             </div>
 
             <div>
-              <Label className="mb-1.5">Responsible member</Label>
-              <Combobox
+              <Label htmlFor="req-borrower" className="mb-1.5">Responsible member</Label>
+              <Combobox id="req-borrower"
                 placeholder="Search member…"
                 emptyText="No member found"
                 allowClear
@@ -421,7 +421,7 @@ function BorrowRequestsPage() {
               {!form.borrower_member_id && (
                 <Input
                   className="mt-2"
-                  placeholder="…or enter responsible person's name"
+                  placeholder="…or responsible person name"
                   value={form.borrower_name}
                   onChange={(e) => setForm({ ...form, borrower_name: e.target.value })}
                 />
@@ -429,8 +429,8 @@ function BorrowRequestsPage() {
             </div>
 
             <div>
-              <Label className="mb-1.5">Requesting ministry (optional)</Label>
-              <Combobox
+              <Label htmlFor="req-ministry" className="mb-1.5">Requesting ministry (optional)</Label>
+              <Combobox id="req-ministry"
                 placeholder="Search ministry…"
                 emptyText="No ministry found"
                 allowClear
@@ -442,8 +442,8 @@ function BorrowRequestsPage() {
 
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <Label className="mb-1.5">Destination *</Label>
-                <select
+                <Label htmlFor="req-destination" className="mb-1.5">Destination *</Label>
+                <select id="req-destination"
                   className={selectClass}
                   value={form.destination_type}
                   onChange={(e) =>
@@ -457,8 +457,8 @@ function BorrowRequestsPage() {
               </div>
               {form.destination_type === 'satellite' ? (
                 <div>
-                  <Label className="mb-1.5">Satellite *</Label>
-                  <select
+                  <Label htmlFor="req-satellite" className="mb-1.5">Satellite *</Label>
+                  <select id="req-satellite"
                     className={selectClass}
                     value={form.destination_satellite_id}
                     onChange={(e) => setForm({ ...form, destination_satellite_id: e.target.value })}
@@ -471,8 +471,8 @@ function BorrowRequestsPage() {
                 </div>
               ) : (
                 <div>
-                  <Label className="mb-1.5">Location detail</Label>
-                  <Input
+                  <Label htmlFor="req-detail" className="mb-1.5">Location detail</Label>
+                  <Input id="req-detail"
                     placeholder={form.destination_type === 'outreach' ? 'Outreach program' : 'Where'}
                     value={form.destination_detail}
                     onChange={(e) => setForm({ ...form, destination_detail: e.target.value })}
@@ -483,8 +483,8 @@ function BorrowRequestsPage() {
 
             {form.destination_type === 'satellite' && (
               <div>
-                <Label className="mb-1.5">Location detail (optional)</Label>
-                <Input
+                <Label htmlFor="req-satellite-detail" className="mb-1.5">Location detail (optional)</Label>
+                <Input id="req-satellite-detail"
                   placeholder="e.g. specific event / room"
                   value={form.destination_detail}
                   onChange={(e) => setForm({ ...form, destination_detail: e.target.value })}
@@ -494,16 +494,16 @@ function BorrowRequestsPage() {
 
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <Label className="mb-1.5">Borrow date</Label>
-                <Input
+                <Label htmlFor="req-borrow-date" className="mb-1.5">Borrow date</Label>
+                <Input id="req-borrow-date"
                   type="date"
                   value={form.borrow_date}
                   onChange={(e) => setForm({ ...form, borrow_date: e.target.value })}
                 />
               </div>
               <div>
-                <Label className="mb-1.5">Expected return</Label>
-                <Input
+                <Label htmlFor="req-return-date" className="mb-1.5">Expected return</Label>
+                <Input id="req-return-date"
                   type="date"
                   value={form.expected_return_date}
                   onChange={(e) => setForm({ ...form, expected_return_date: e.target.value })}
@@ -512,10 +512,10 @@ function BorrowRequestsPage() {
             </div>
 
             <div>
-              <Label className="mb-1.5">Purpose</Label>
-              <textarea
+              <Label htmlFor="req-purpose" className="mb-1.5">Purpose</Label>
+              <textarea id="req-purpose"
                 className="flex min-h-[60px] w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                placeholder="Why is this being borrowed?"
+                placeholder="Borrowing reason"
                 value={form.purpose}
                 onChange={(e) => setForm({ ...form, purpose: e.target.value })}
               />
@@ -539,10 +539,10 @@ function BorrowRequestsPage() {
             </DialogTitle>
           </DialogHeader>
           <div className="py-2">
-            <Label className="mb-1.5">
+            <Label htmlFor="req-condition" className="mb-1.5">
               {conditionAction?.mode === 'checkout' ? 'Condition before hand-out' : 'Condition on return'}
             </Label>
-            <select
+            <select id="req-condition"
               className={selectClass}
               value={conditionValue}
               onChange={(e) => setConditionValue(e.target.value as InventoryCondition)}
@@ -553,7 +553,7 @@ function BorrowRequestsPage() {
             </select>
             {conditionAction?.mode === 'return' && (
               <p className="text-xs text-gray-500 mt-2">
-                This updates the item's current condition to match.
+                Updates the item condition.
               </p>
             )}
           </div>

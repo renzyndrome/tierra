@@ -97,11 +97,11 @@ function AuthCallbackPage() {
         }
 
         // No valid auth parameters found
-        setError('Invalid authentication link. Please try again.')
+        setError('Authentication link invalid. Retry.')
         setIsProcessing(false)
       } catch (err) {
         console.error('Auth callback error:', err)
-        setError('An unexpected error occurred. Please try again.')
+        setError('Sign-in failed. Retry.')
         setIsProcessing(false)
       }
     }
@@ -135,7 +135,7 @@ function AuthCallbackPage() {
     <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-[#1A0A0E] via-[#2D1218] to-[#1A0A0E]">
       <div className="text-center">
         <div className="w-12 h-12 border-4 border-white border-t-transparent rounded-full animate-spin mx-auto mb-4" />
-        <p className="text-white text-lg">Completing sign in...</p>
+        <p className="text-white text-lg">Signing in...</p>
       </div>
     </div>
   )

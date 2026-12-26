@@ -35,7 +35,7 @@ export function GivingStatement({
   statement,
   loading = false,
   title = 'My Giving',
-  emptyMessage = 'No giving has been recorded for this period yet.',
+  emptyMessage = 'No giving recorded for this period.',
 }: GivingStatementProps) {
   if (loading) {
     return (

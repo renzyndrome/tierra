@@ -119,7 +119,7 @@ export function ResolveCheckinDialog({
       } catch (err) {
         if (active) {
           setResults([])
-          setSearchError(err instanceof Error ? err.message : 'Member search failed')
+          setSearchError(err instanceof Error ? err.message : 'Member search failed. Retry.')
         }
       } finally {
         if (active) setSearching(false)

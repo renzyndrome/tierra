@@ -126,7 +126,7 @@ function UsersPage() {
       setSatellites(sats)
       setMinistries(mins.map((m) => ({ id: m.id, name: m.name })))
     } catch (err) {
-      setLoadError(err instanceof Error ? err.message : 'Failed to load users')
+      setLoadError(err instanceof Error ? err.message : 'Users failed to load. Retry.')
     } finally {
       setLoading(false)
     }
@@ -156,7 +156,7 @@ function UsersPage() {
       setInviteNotice(
         res.emailed
           ? `Invitation email sent to ${inviteEmail.trim()}.`
-          : res.notice ?? `Account created for ${inviteEmail.trim()}. Email could not be sent automatically — share the invite link below.`,
+          : res.notice ?? `Account created for ${inviteEmail.trim()}. Email not sent, share the invite link below.`,
       )
       setInviteLink(res.actionLink)
       setInviteSent(true)
@@ -166,7 +166,7 @@ function UsersPage() {
       setInviteMinistryId('')
       await loadData()
     } catch (err) {
-      setInviteError(err instanceof Error ? err.message : 'Failed to invite user')
+      setInviteError(err instanceof Error ? err.message : 'Invite not sent. Retry.')
     } finally {
       setInviteBusy(false)
     }
@@ -196,7 +196,7 @@ function UsersPage() {
       setEditingUser(null)
       await loadData()
     } catch (err) {
-      setEditError(err instanceof Error ? err.message : 'Failed to update role')
+      setEditError(err instanceof Error ? err.message : 'Role not updated. Retry.')
     } finally {
       setEditBusy(false)
     }
@@ -220,7 +220,7 @@ function UsersPage() {
       setLinkResults(res)
       setLinkSearched(true)
     } catch (err) {
-      setLinkError(err instanceof Error ? err.message : 'Search failed')
+      setLinkError(err instanceof Error ? err.message : 'Search failed. Retry.')
     } finally {
       setLinkSearching(false)
     }
@@ -236,7 +236,7 @@ function UsersPage() {
       setLinkingUser(null)
       await loadData()
     } catch (err) {
-      setLinkError(err instanceof Error ? err.message : 'Failed to update the link')
+      setLinkError(err instanceof Error ? err.message : 'Link not updated. Retry.')
     } finally {
       setLinkBusy(false)
     }
@@ -249,7 +249,7 @@ function UsersPage() {
       await setUserActive({ data: { accessToken, userId: u.id, isActive: !u.is_active } })
       await loadData()
     } catch (err) {
-      setLoadError(err instanceof Error ? err.message : 'Failed to update account')
+      setLoadError(err instanceof Error ? err.message : 'Account not updated. Retry.')
     } finally {
       setRowBusyId(null)
     }
@@ -264,7 +264,7 @@ function UsersPage() {
       setUserToDelete(null)
       await loadData()
     } catch (err) {
-      setDeleteError(err instanceof Error ? err.message : 'Failed to remove user')
+      setDeleteError(err instanceof Error ? err.message : 'User not removed. Retry.')
     } finally {
       setDeleteBusy(false)
     }
@@ -277,7 +277,7 @@ function UsersPage() {
       await clearFinancePin({ data: { accessToken, userId: u.id } })
       await loadData()
     } catch (err) {
-      setLoadError(err instanceof Error ? err.message : 'Failed to reset PIN')
+      setLoadError(err instanceof Error ? err.message : 'PIN not reset. Retry.')
     } finally {
       setRowBusyId(null)
     }
@@ -290,12 +290,12 @@ function UsersPage() {
       const res = await resendInvitation({ data: { accessToken, invitationId: inv.id } })
       if (!res.emailed && res.actionLink) {
         setInviteLink(res.actionLink)
-        setInviteNotice(`Email could not be sent. Share this link with ${inv.email}.`)
+        setInviteNotice(`Email not sent. Send this link to ${inv.email}.`)
         setShowInvite(true)
       }
       await loadData()
     } catch (err) {
-      setLoadError(err instanceof Error ? err.message : 'Failed to resend invitation')
+      setLoadError(err instanceof Error ? err.message : 'Invite not resent. Retry.')
     } finally {
       setRowBusyId(null)
     }
@@ -308,7 +308,7 @@ function UsersPage() {
       await revokeInvitation({ data: { accessToken, invitationId: inv.id } })
       await loadData()
     } catch (err) {
-      setLoadError(err instanceof Error ? err.message : 'Failed to revoke invitation')
+      setLoadError(err instanceof Error ? err.message : 'Invite not revoked. Retry.')
     } finally {
       setRowBusyId(null)
     }
@@ -354,12 +354,12 @@ function UsersPage() {
         <div className="flex items-center justify-between">
           <div>
             <div className="flex items-center gap-2 text-sm text-gray-500 mb-1">
-              <Link to="/admin" className="hover:text-[#8B1538]">Dashboard</Link>
+              <Link to="/admin" search={{ tab: 'settings' }} className="hover:text-[#8B1538]">Dashboard</Link>
               <span>/</span>
               <span>Users</span>
             </div>
             <h1 className="text-2xl font-bold text-gray-900">User Accounts</h1>
-            <p className="text-gray-600 text-sm">Invite people and manage their roles &amp; access.</p>
+            <p className="text-gray-600 text-sm">User invites, roles and access.</p>
           </div>
           <div className="flex gap-2">
             <Link to="/admin/roles">
@@ -398,7 +398,7 @@ function UsersPage() {
                   {users.map((u) => (
                     <TableRow key={u.id}>
                       <TableCell className="font-medium">
-                        {u.email ?? '—'}
+                        {u.email ?? '-'}
                         <span className="block text-xs mt-0.5">
                           {u.member_name ? (
                             <>
@@ -415,7 +415,7 @@ function UsersPage() {
                         </span>
                       </TableCell>
                       <TableCell><RoleBadge role={u.role} /></TableCell>
-                      <TableCell className="text-sm text-gray-600">{u.satellite_name ?? '—'}</TableCell>
+                      <TableCell className="text-sm text-gray-600">{u.satellite_name ?? '-'}</TableCell>
                       <TableCell>
                         {pendingEmails.has((u.email ?? '').toLowerCase()) ? (
                           <span className="text-xs font-medium text-amber-600">Invited</span>
@@ -444,7 +444,7 @@ function UsersPage() {
                               <button
                                 onClick={() => { setUserToDelete(u); setDeleteError('') }}
                                 disabled={u.id === profile?.id}
-                                title={u.id === profile?.id ? "You can't remove your own account" : 'Remove user'}
+                                title={u.id === profile?.id ? 'Own account cannot be removed' : 'Remove user'}
                                 className="text-sm text-red-600 hover:underline disabled:text-gray-300 disabled:no-underline"
                               >
                                 Remove
@@ -505,7 +505,7 @@ function UsersPage() {
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Invite a user</DialogTitle>
-            <DialogDescription>They'll receive an email to set their password and sign in.</DialogDescription>
+            <DialogDescription>Sends an email link to set a password and sign in.</DialogDescription>
           </DialogHeader>
           <form onSubmit={handleInvite} className="space-y-4">
             <div className="space-y-1">
@@ -542,8 +542,8 @@ function UsersPage() {
             {inviteNotice && <p className="text-sm text-emerald-700">{inviteNotice}</p>}
             {inviteLink && (
               <div className="space-y-1">
-                <Label>Invite link</Label>
-                <Input readOnly value={inviteLink} onFocus={(e) => e.currentTarget.select()} className="text-xs" />
+                <Label htmlFor="invite-link">Invite link</Label>
+                <Input id="invite-link" readOnly value={inviteLink} onFocus={(e) => e.currentTarget.select()} className="text-xs" />
               </div>
             )}
             <DialogFooter>
@@ -612,8 +612,7 @@ function UsersPage() {
           <DialogHeader>
             <DialogTitle className="text-red-700">Remove user</DialogTitle>
             <DialogDescription>
-              This permanently deletes <strong>{userToDelete?.email}</strong> and their access
-              (login, role, and finance PIN). Their directory member record is kept. This can't be undone.
+              Permanently deletes login, role and finance PIN for <strong>{userToDelete?.email}</strong>. Member record kept.
             </DialogDescription>
           </DialogHeader>
           {deleteError && <p className="text-sm text-red-600">{deleteError}</p>}
@@ -632,8 +631,7 @@ function UsersPage() {
           <DialogHeader>
             <DialogTitle>Link member record</DialogTitle>
             <DialogDescription>
-              Connect <strong>{linkingUser?.email}</strong> to their existing member record so their
-              giving statement and history resolve correctly.
+              Existing member record for <strong>{linkingUser?.email}</strong>, used for giving and history.
               {linkingUser?.member_name && (
                 <span className="block mt-1">Currently linked to: <strong>{linkingUser.member_name}</strong></span>
               )}

@@ -83,7 +83,7 @@ function CheckinPage() {
     setFormError('')
     const parsed = checkinFormSchema.safeParse({ name, invitedBy, email })
     if (!parsed.success) {
-      setFormError(parsed.error.issues[0]?.message ?? 'Please check your details')
+      setFormError(parsed.error.issues[0]?.message ?? 'Details invalid. Check and retry.')
       return
     }
     setSubmitting(true)
@@ -98,7 +98,7 @@ function CheckinPage() {
       })
       setResult(res)
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Could not check you in. Please try again.')
+      setFormError(err instanceof Error ? err.message : 'Check-in failed. Retry.')
     } finally {
       setSubmitting(false)
     }
@@ -111,7 +111,7 @@ function CheckinPage() {
       const res = await publicCheckIn({ data: { qrToken: token, accessToken } })
       setResult(res)
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Could not check you in. Please try again.')
+      setFormError(err instanceof Error ? err.message : 'Check-in failed. Retry.')
     } finally {
       setSubmitting(false)
     }
@@ -160,13 +160,13 @@ function CheckinPage() {
               <StateMessage
                 tone="error"
                 title="Invalid check-in link"
-                message="This QR code doesn't match an active service. Please ask a volunteer for help."
+                message="QR code matches no active service. Ask a volunteer."
               />
             ) : !info.isOpen ? (
               <StateMessage
                 tone="error"
                 title="Check-in is closed"
-                message={`Check-in for ${info.serviceName} is now closed. See you next time!`}
+                message={`Check-in for ${info.serviceName} is closed.`}
               />
             ) : (
               <div className="p-6">
@@ -185,16 +185,16 @@ function CheckinPage() {
                 {isLinkedMember ? (
                   <div className="space-y-4">
                     <p className="text-center text-gray-700">
-                      You're signed in. Tap below to mark your attendance.
+                      Signed in. Mark attendance below.
                     </p>
                     <button
                       onClick={submitSelf}
                       disabled={submitting}
                       className="w-full py-4 bg-[#8B1538] hover:bg-[#6B0F2B] disabled:opacity-60 text-white rounded-xl font-semibold text-lg transition-colors"
                     >
-                      {submitting ? 'Checking in…' : "I'm here — Check in"}
+                      {submitting ? 'Checking in…' : 'Mark attendance'}
                     </button>
-                    <p className="text-center text-xs text-gray-400">Not you? Use the form below instead.</p>
+                    <p className="text-center text-xs text-gray-400">Different person: use the form below.</p>
                     <GuestForm
                       name={name}
                       invitedBy={invitedBy}
@@ -355,7 +355,7 @@ function GuestForm({
           type="text"
           value={invitedBy}
           onChange={(e) => setInvitedBy(e.target.value)}
-          placeholder="Name of the person who invited you"
+          placeholder="Inviter name"
           autoComplete="off"
           autoCapitalize="words"
           autoCorrect="off"

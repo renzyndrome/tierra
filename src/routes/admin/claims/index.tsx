@@ -81,7 +81,7 @@ function AdminClaimsPage() {
               Member record claims from Quest Circle QR codes
             </p>
           </div>
-          <Link to="/admin" className="text-sm text-[#8B1538] font-semibold hover:underline">
+          <Link to="/admin" search={{ tab: 'settings' }} className="text-sm text-[#8B1538] font-semibold hover:underline">
             Back to admin
           </Link>
         </div>

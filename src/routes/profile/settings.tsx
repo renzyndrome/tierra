@@ -118,9 +118,9 @@ function ProfileSettingsPage() {
       .eq('id', member.id)
 
     if (error) {
-      setErrorMessage('Failed to save changes. Please try again.')
+      setErrorMessage('Changes not saved. Retry.')
     } else {
-      setSuccessMessage('Profile updated successfully!')
+      setSuccessMessage('Profile updated.')
       setMember({ ...member, ...updates } as Member)
     }
 
@@ -161,7 +161,7 @@ function ProfileSettingsPage() {
             )}
             <div>
               <h1 className="text-2xl font-bold">Profile Settings</h1>
-              <p className="text-white/80">Update your personal information</p>
+              <p className="text-white/80">Personal information</p>
             </div>
           </div>
         </div>
@@ -192,10 +192,11 @@ function ProfileSettingsPage() {
               <h2 className="text-lg font-bold text-gray-900 mb-4">Basic Information</h2>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">
+                  <label htmlFor="settings-name" className="block text-sm font-medium text-gray-700 mb-1">
                     Full Name *
                   </label>
                   <input
+                    id="settings-name"
                     type="text"
                     name="name"
                     value={formData.name}
@@ -205,10 +206,11 @@ function ProfileSettingsPage() {
                   />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">
+                  <label htmlFor="settings-email" className="block text-sm font-medium text-gray-700 mb-1">
                     Email
                   </label>
                   <input
+                    id="settings-email"
                     type="email"
                     name="email"
                     value={formData.email}
@@ -217,22 +219,25 @@ function ProfileSettingsPage() {
                   />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">
+                  <label htmlFor="settings-phone" className="block text-sm font-medium text-gray-700 mb-1">
                     Phone
                   </label>
                   <input
+                    id="settings-phone"
                     type="tel"
                     name="phone"
+                    inputMode="tel"
                     value={formData.phone}
                     onChange={handleChange}
                     className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#8B1538] focus:border-transparent outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">
+                  <label htmlFor="settings-birthday" className="block text-sm font-medium text-gray-700 mb-1">
                     Birthday
                   </label>
                   <input
+                    id="settings-birthday"
                     type="date"
                     name="birthday"
                     value={formData.birthday}
@@ -241,10 +246,11 @@ function ProfileSettingsPage() {
                   />
                 </div>
                 <div className="md:col-span-2">
-                  <label className="block text-sm font-medium text-gray-700 mb-1">
+                  <label htmlFor="settings-address" className="block text-sm font-medium text-gray-700 mb-1">
                     Address
                   </label>
                   <input
+                    id="settings-address"
                     type="text"
                     name="address"
                     value={formData.address}
@@ -260,45 +266,48 @@ function ProfileSettingsPage() {
               <h2 className="text-lg font-bold text-gray-900 mb-4">About Me</h2>
               <div className="space-y-4">
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">
+                  <label htmlFor="settings-bio" className="block text-sm font-medium text-gray-700 mb-1">
                     Bio
                   </label>
                   <textarea
+                    id="settings-bio"
                     name="bio"
                     value={formData.bio}
                     onChange={handleChange}
                     rows={3}
-                    placeholder="Tell us a bit about yourself..."
+                    placeholder="Short introduction..."
                     className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#8B1538] focus:border-transparent outline-none resize-none"
                   />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">
+                  <label htmlFor="settings-spiritual_description" className="block text-sm font-medium text-gray-700 mb-1">
                     Spiritual Journey
                   </label>
                   <textarea
+                    id="settings-spiritual_description"
                     name="spiritual_description"
                     value={formData.spiritual_description}
                     onChange={handleChange}
                     rows={3}
-                    placeholder="Share about your faith journey..."
+                    placeholder="Faith journey..."
                     className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#8B1538] focus:border-transparent outline-none resize-none"
                   />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">
+                  <label htmlFor="settings-prayer_needs" className="block text-sm font-medium text-gray-700 mb-1">
                     Prayer Needs
                   </label>
                   <textarea
+                    id="settings-prayer_needs"
                     name="prayer_needs"
                     value={formData.prayer_needs}
                     onChange={handleChange}
                     rows={3}
-                    placeholder="How can we pray for you?"
+                    placeholder="Prayer requests..."
                     className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#8B1538] focus:border-transparent outline-none resize-none"
                   />
                   <p className="text-xs text-gray-500 mt-1">
-                    This will be visible to church leaders for prayer support.
+                    Visible to church leaders for prayer support.
                   </p>
                 </div>
               </div>
@@ -309,10 +318,11 @@ function ProfileSettingsPage() {
               <h2 className="text-lg font-bold text-gray-900 mb-4">Emergency Contact</h2>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">
+                  <label htmlFor="settings-emergency_contact_name" className="block text-sm font-medium text-gray-700 mb-1">
                     Contact Name
                   </label>
                   <input
+                    id="settings-emergency_contact_name"
                     type="text"
                     name="emergency_contact_name"
                     value={formData.emergency_contact_name}
@@ -321,12 +331,14 @@ function ProfileSettingsPage() {
                   />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">
+                  <label htmlFor="settings-emergency_contact_phone" className="block text-sm font-medium text-gray-700 mb-1">
                     Contact Phone
                   </label>
                   <input
+                    id="settings-emergency_contact_phone"
                     type="tel"
                     name="emergency_contact_phone"
+                    inputMode="tel"
                     value={formData.emergency_contact_phone}
                     onChange={handleChange}
                     className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#8B1538] focus:border-transparent outline-none"

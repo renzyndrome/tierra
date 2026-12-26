@@ -403,7 +403,7 @@ function FinancesPage() {
         }),
       }
 
-      if (!accessToken) throw new Error('Your session has expired. Please sign in again.')
+      if (!accessToken) throw new Error('Session expired. Sign in again.')
 
       setActionError('')
       if (editingTransaction) {
@@ -427,7 +427,7 @@ function FinancesPage() {
         setShowFormDialog(false)
         resetForm()
       } else {
-        setFormError(`Failed to save transaction: ${msg}`)
+        setFormError(`Transaction not saved: ${msg}`)
       }
     } finally {
       setIsSaving(false)
@@ -548,7 +548,7 @@ function FinancesPage() {
         <Card className="max-w-md w-full">
           <CardContent className="p-6 text-center">
             <p className="text-lg font-medium text-gray-900 mb-2">Access Restricted</p>
-            <p className="text-gray-600 mb-4">You don't have access to the financial dashboard.</p>
+            <p className="text-gray-600 mb-4">Not permitted to view the financial dashboard.</p>
             <Link to="/admin">
               <Button>Back to Dashboard</Button>
             </Link>
@@ -572,7 +572,7 @@ function FinancesPage() {
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
             <div>
               <div className="flex items-center gap-2 mb-1">
-                <Link to="/admin" className="text-sm text-gray-500 hover:text-gray-700">
+                <Link to="/admin" search={{ tab: 'finances' }} className="text-sm text-gray-500 hover:text-gray-700">
                   Dashboard
                 </Link>
                 <span className="text-gray-400">/</span>
@@ -647,7 +647,7 @@ function FinancesPage() {
                 onBlur={() => setTimeout(() => setShowMemberDropdown(false), 150)}
               />
               {memberSearchInput && (
-                <button
+                <button aria-label="Clear member"
                   onClick={() => { setMemberSearchInput(''); setFilterMemberId(''); setCurrentPage(1) }}
                   className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
                 >
@@ -1254,7 +1254,7 @@ function FinancesPage() {
                             onBlur={() => setTimeout(() => setShowMemberDropdown(false), 150)}
                           />
                           {memberSearchInput && (
-                            <button
+                            <button aria-label="Clear member"
                               onClick={() => { setMemberSearchInput(''); setFilterMemberId(''); setCurrentPage(1) }}
                               className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
                             >
@@ -1349,7 +1349,7 @@ function FinancesPage() {
                           {filterSearch && (
                             <span className="inline-flex items-center gap-1 px-2.5 py-1 bg-blue-50 text-blue-700 rounded-full text-xs font-medium">
                               Search: "{filterSearch}"
-                              <button onClick={() => { setFilterSearch(''); setSearchInput(''); setCurrentPage(1) }} className="hover:text-blue-900">
+                              <button aria-label="Clear search" onClick={() => { setFilterSearch(''); setSearchInput(''); setCurrentPage(1) }} className="hover:text-blue-900">
                                 <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
                               </button>
                             </span>
@@ -1357,7 +1357,7 @@ function FinancesPage() {
                           {filterType && (
                             <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium ${filterType === 'income' ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700'}`}>
                               {filterType === 'income' ? 'Income' : 'Expense'}
-                              <button onClick={() => { setFilterType(''); setFilterCategory(''); setCurrentPage(1) }} className="hover:opacity-70">
+                              <button aria-label="Clear type" onClick={() => { setFilterType(''); setFilterCategory(''); setCurrentPage(1) }} className="hover:opacity-70">
                                 <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
                               </button>
                             </span>
@@ -1366,7 +1366,7 @@ function FinancesPage() {
                             <span className="inline-flex items-center gap-1 px-2.5 py-1 bg-purple-50 text-purple-700 rounded-full text-xs font-medium">
                               <div className="w-2 h-2 rounded-full" style={{ backgroundColor: getCategoryColor(filterCategory) }} />
                               {filterCategory}
-                              <button onClick={() => { setFilterCategory(''); setCurrentPage(1) }} className="hover:text-purple-900">
+                              <button aria-label="Clear category" onClick={() => { setFilterCategory(''); setCurrentPage(1) }} className="hover:text-purple-900">
                                 <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
                               </button>
                             </span>
@@ -1374,7 +1374,7 @@ function FinancesPage() {
                           {filterMemberId && (
                             <span className="inline-flex items-center gap-1 px-2.5 py-1 bg-indigo-50 text-indigo-700 rounded-full text-xs font-medium">
                               Member: {members.find(m => m.id === filterMemberId)?.name || 'Unknown'}
-                              <button onClick={() => { setFilterMemberId(''); setMemberSearchInput(''); setCurrentPage(1) }} className="hover:text-indigo-900">
+                              <button aria-label="Clear member" onClick={() => { setFilterMemberId(''); setMemberSearchInput(''); setCurrentPage(1) }} className="hover:text-indigo-900">
                                 <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
                               </button>
                             </span>
@@ -1382,7 +1382,7 @@ function FinancesPage() {
                           {filterHasReceipt && (
                             <span className="inline-flex items-center gap-1 px-2.5 py-1 bg-cyan-50 text-cyan-700 rounded-full text-xs font-medium">
                               {filterHasReceipt === 'yes' ? 'Has Receipt' : 'No Receipt'}
-                              <button onClick={() => { setFilterHasReceipt(''); setCurrentPage(1) }} className="hover:text-cyan-900">
+                              <button aria-label="Clear receipt filter" onClick={() => { setFilterHasReceipt(''); setCurrentPage(1) }} className="hover:text-cyan-900">
                                 <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
                               </button>
                             </span>
@@ -1390,7 +1390,7 @@ function FinancesPage() {
                           {(filterMinAmount || filterMaxAmount) && (
                             <span className="inline-flex items-center gap-1 px-2.5 py-1 bg-amber-50 text-amber-700 rounded-full text-xs font-medium">
                               Amount: {filterMinAmount ? formatCurrency(parseFloat(filterMinAmount)) : '0'} – {filterMaxAmount ? formatCurrency(parseFloat(filterMaxAmount)) : '∞'}
-                              <button onClick={() => { setFilterMinAmount(''); setFilterMaxAmount(''); setCurrentPage(1) }} className="hover:text-amber-900">
+                              <button aria-label="Clear amount" onClick={() => { setFilterMinAmount(''); setFilterMaxAmount(''); setCurrentPage(1) }} className="hover:text-amber-900">
                                 <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
                               </button>
                             </span>
@@ -1398,7 +1398,7 @@ function FinancesPage() {
                           {filterSatelliteId && (
                             <span className="inline-flex items-center gap-1 px-2.5 py-1 bg-rose-50 text-rose-700 rounded-full text-xs font-medium">
                               Satellite: {satellites.find(s => s.id === filterSatelliteId)?.name || filterSatelliteId}
-                              <button onClick={() => { if (!userSatelliteId) { setFilterSatelliteId(''); setCurrentPage(1) } }} className={userSatelliteId ? 'opacity-30 cursor-not-allowed' : 'hover:text-rose-900'}>
+                              <button aria-label="Clear satellite" onClick={() => { if (!userSatelliteId) { setFilterSatelliteId(''); setCurrentPage(1) } }} className={userSatelliteId ? 'opacity-30 cursor-not-allowed' : 'hover:text-rose-900'}>
                                 <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
                               </button>
                             </span>
@@ -1406,7 +1406,7 @@ function FinancesPage() {
                           {filterStartDate && (
                             <span className="inline-flex items-center gap-1 px-2.5 py-1 bg-teal-50 text-teal-700 rounded-full text-xs font-medium">
                               From: {new Date(filterStartDate + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
-                              <button onClick={() => { setFilterStartDate(''); setCurrentPage(1) }} className="hover:text-teal-900">
+                              <button aria-label="Clear start date" onClick={() => { setFilterStartDate(''); setCurrentPage(1) }} className="hover:text-teal-900">
                                 <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
                               </button>
                             </span>
@@ -1414,7 +1414,7 @@ function FinancesPage() {
                           {filterEndDate && (
                             <span className="inline-flex items-center gap-1 px-2.5 py-1 bg-teal-50 text-teal-700 rounded-full text-xs font-medium">
                               To: {new Date(filterEndDate + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
-                              <button onClick={() => { setFilterEndDate(''); setCurrentPage(1) }} className="hover:text-teal-900">
+                              <button aria-label="Clear end date" onClick={() => { setFilterEndDate(''); setCurrentPage(1) }} className="hover:text-teal-900">
                                 <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
                               </button>
                             </span>
@@ -1549,7 +1549,7 @@ function FinancesPage() {
                               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
                             </svg>
                             <p className="text-base font-medium mb-1">No transactions found</p>
-                            <p className="text-sm">{filterSearch || filterType || filterCategory ? 'Try adjusting your search or filters.' : 'Record your first income or expense to get started.'}</p>
+                            <p className="text-sm">{filterSearch || filterType || filterCategory ? 'Change the search or filters.' : 'Record an income or expense to start.'}</p>
                           </div>
                         )}
                       </CardContent>
@@ -1561,7 +1561,7 @@ function FinancesPage() {
                         <CardHeader className="pb-3">
                           <div className="flex items-center justify-between">
                             <CardTitle className="text-base">Transaction Details</CardTitle>
-                            <button onClick={() => setSelectedTransaction(null)} className="text-gray-400 hover:text-gray-600">
+                            <button aria-label="Close details" onClick={() => setSelectedTransaction(null)} className="text-gray-400 hover:text-gray-600">
                               <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
                               </svg>
@@ -1624,7 +1624,7 @@ function FinancesPage() {
                               <div>
                                 <span className="text-gray-500 block mb-1">Receipt</span>
                                 {selectedTransaction.receipt_url.match(/\.(jpg|jpeg|png|webp|gif)(\?|$)/i) ? (
-                                  <a href={selectedTransaction.receipt_url} target="_blank" rel="noopener noreferrer">
+                                  <a aria-label="Open receipt" href={selectedTransaction.receipt_url} target="_blank" rel="noopener noreferrer">
                                     <img src={selectedTransaction.receipt_url} alt="Receipt" className="max-h-40 rounded border hover:opacity-90 transition-opacity" />
                                   </a>
                                 ) : (
@@ -1755,7 +1755,7 @@ function FinancesPage() {
                 <option value="">Select category...</option>
                 {categories.map((c) => (
                   <option key={c.value} value={c.value}>
-                    {c.label} — {c.description}
+                    {c.label}: {c.description}
                   </option>
                 ))}
               </select>
@@ -1861,7 +1861,7 @@ function FinancesPage() {
               {formReceiptPreview && (
                 <div className="mt-2 relative">
                   <img src={formReceiptPreview} alt="Receipt preview" className="max-h-32 rounded border" />
-                  <button
+                  <button aria-label="Remove receipt"
                     type="button"
                     className="absolute top-1 right-1 bg-white rounded-full p-0.5 shadow text-gray-500 hover:text-red-600"
                     onClick={() => {

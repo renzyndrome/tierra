@@ -37,7 +37,7 @@ export function FinancePinGate({ onUnlock }: FinancePinGateProps) {
       setMode(hasPin ? 'enter' : 'set')
     } catch (err) {
       // Permission errors surface here (caller lacks finances.read).
-      setError(err instanceof Error ? err.message : 'Unable to load finance access')
+      setError(err instanceof Error ? err.message : 'Finance access not loaded. Retry.')
       setMode('denied')
     }
   }, [accessToken])
@@ -61,10 +61,10 @@ export function FinancePinGate({ onUnlock }: FinancePinGateProps) {
       if (valid) {
         onUnlock()
       } else {
-        setError('Incorrect PIN. Please try again.')
+        setError('PIN incorrect. Retry.')
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Verification failed')
+      setError(err instanceof Error ? err.message : 'Verification failed. Retry.')
     } finally {
       setSubmitting(false)
     }
@@ -78,7 +78,7 @@ export function FinancePinGate({ onUnlock }: FinancePinGateProps) {
       return
     }
     if (pin !== confirmPin) {
-      setError('The two PINs do not match.')
+      setError('PINs do not match. Retry.')
       return
     }
     setSubmitting(true)
@@ -90,7 +90,7 @@ export function FinancePinGate({ onUnlock }: FinancePinGateProps) {
       const { valid } = await verifyFinancePin({ data: { accessToken, pin } })
       if (valid) onUnlock()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to set PIN')
+      setError(err instanceof Error ? err.message : 'PIN not saved. Retry.')
     } finally {
       setSubmitting(false)
     }
@@ -115,7 +115,7 @@ export function FinancePinGate({ onUnlock }: FinancePinGateProps) {
       <>
         <CardHeader className="text-center">
           <CardTitle className="text-2xl">Access Restricted</CardTitle>
-          <CardDescription>{error || 'You do not have access to financial data.'}</CardDescription>
+          <CardDescription>{error || 'No access to financial data.'}</CardDescription>
         </CardHeader>
       </>,
     )
@@ -127,7 +127,7 @@ export function FinancePinGate({ onUnlock }: FinancePinGateProps) {
         <CardHeader className="text-center">
           <CardTitle className="text-2xl">Set your finance PIN</CardTitle>
           <CardDescription>
-            Create a private PIN to protect financial data. You'll enter it each time you open finances.
+            Private PIN for financial data, required on each finance visit.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -190,7 +190,7 @@ export function FinancePinGate({ onUnlock }: FinancePinGateProps) {
             {submitting ? 'Checking…' : 'Continue'}
           </Button>
           <p className="text-xs text-center text-gray-400">
-            Forgot your PIN? Ask an administrator to reset it for you.
+            PIN forgotten: request a reset from an admin.
           </p>
         </form>
       </CardContent>

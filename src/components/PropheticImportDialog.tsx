@@ -110,9 +110,10 @@ export function PropheticImportDialog({
         {step === 'source' ? (
           <div className="space-y-4">
             <div>
-              <Label>File</Label>
+              <Label htmlFor="prophetic-file">File</Label>
               <input
                 ref={fileInput}
+                id="prophetic-file"
                 type="file"
                 accept={ACCEPTED_FILES}
                 className="sr-only"

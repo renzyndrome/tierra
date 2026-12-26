@@ -110,14 +110,14 @@ function MinistryDetailPage() {
           setError('Ministry not found')
         } else {
           console.error('Error fetching ministry:', fetchError)
-          setError('Failed to load ministry')
+          setError('Ministry failed to load. Retry.')
         }
       } else {
         setMinistry(data as MinistryDetail)
       }
     } catch (err) {
       console.error('Error fetching ministry:', err)
-      setError('Failed to load ministry')
+      setError('Ministry failed to load. Retry.')
     }
 
     setIsLoading(false)
@@ -176,7 +176,7 @@ function MinistryDetailPage() {
       await addMemberToMinistry({ data: { accessToken, memberId, ministryId, role: addRole } })
       await fetchMinistry(false)
     } catch (err: any) {
-      alert(err.message || 'Failed to add member')
+      alert(err.message || 'Member not added. Retry.')
     }
     setIsUpdating(false)
   }
@@ -190,7 +190,7 @@ function MinistryDetailPage() {
       setMemberToRemove(null)
       await fetchMinistry(false)
     } catch (err: any) {
-      alert(err.message || 'Failed to remove member')
+      alert(err.message || 'Member not removed. Retry.')
     }
     setIsUpdating(false)
   }
@@ -202,7 +202,7 @@ function MinistryDetailPage() {
       await updateMemberMinistryRole({ data: { accessToken, memberId, ministryId, role: newRole } })
       await fetchMinistry(false)
     } catch (err: any) {
-      alert(err.message || 'Failed to update role')
+      alert(err.message || 'Role not updated. Retry.')
     }
     setIsUpdating(false)
   }
@@ -238,7 +238,7 @@ function MinistryDetailPage() {
     await fetchMinistry(false)
 
     if (errors.length > 0) {
-      alert(`Some members could not be added:\n${errors.join('\n')}`)
+      alert(`Some members not added:\n${errors.join('\n')}`)
     }
   }
 
@@ -249,7 +249,7 @@ function MinistryDetailPage() {
       if (isLoading) {
         console.warn('[MinistryDetail] Loading timed out after 10s')
         setIsLoading(false)
-        if (!ministry) setError('Loading timed out. Please try refreshing the page.')
+        if (!ministry) setError('Loading timed out. Refresh the page.')
       }
     }, 10000)
     return () => clearTimeout(timeout)
@@ -282,7 +282,7 @@ function MinistryDetailPage() {
           </div>
         </header>
         <div className="max-w-7xl mx-auto px-4 py-12 text-center">
-          <p className="text-gray-600">{error || 'This ministry does not exist.'}</p>
+          <p className="text-gray-600">{error || 'No ministry at this address.'}</p>
           <Button onClick={() => navigate({ to: '/admin', search: { tab: 'ministries' } })} className="mt-4">
             Back to Ministries
           </Button>
@@ -340,6 +340,7 @@ function MinistryDetailPage() {
             disabled={isUpdating}
             className="p-1 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded transition-colors disabled:opacity-50"
             title="Remove member"
+            aria-label="Remove member"
           >
             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
@@ -558,7 +559,7 @@ function MinistryDetailPage() {
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle>Add Members</DialogTitle>
-            <DialogDescription>Search for members to add to {ministry.name}</DialogDescription>
+            <DialogDescription>Add members to {ministry.name}</DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-2">
             <Input
@@ -568,8 +569,8 @@ function MinistryDetailPage() {
               autoFocus
             />
             <div>
-              <label className="text-sm font-medium text-gray-700 mb-1 block">Role</label>
-              <select
+              <label htmlFor="add-member-role" className="text-sm font-medium text-gray-700 mb-1 block">Role</label>
+              <select id="add-member-role"
                 value={addRole}
                 onChange={(e) => setAddRole(e.target.value as 'head' | 'coordinator' | 'volunteer')}
                 className="w-full px-3 py-2 border rounded-md text-sm"
@@ -590,6 +591,7 @@ function MinistryDetailPage() {
                     {name}
                     <button
                       type="button"
+                      aria-label={`Remove ${name}`}
                       onClick={() => toggleMemberSelection(id, name)}
                       className="hover:text-red-700"
                     >
@@ -677,7 +679,7 @@ function MinistryDetailPage() {
           <DialogHeader>
             <DialogTitle>Remove Member</DialogTitle>
             <DialogDescription>
-              Remove <strong>{memberToRemove?.member.name}</strong> from {ministry.name}? They will be marked as inactive in this ministry.
+              Remove <strong>{memberToRemove?.member.name}</strong> from {ministry.name}. Marked inactive in this ministry.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

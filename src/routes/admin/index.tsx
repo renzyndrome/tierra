@@ -589,7 +589,7 @@ function AdminDashboard() {
       setShowCGDialog(false)
       await refreshData()
     } catch (error) {
-      alert(error instanceof Error ? error.message : 'Failed to save Quest Circle')
+      alert(error instanceof Error ? error.message : 'Quest Circle not saved. Retry.')
     } finally {
       setIsSavingCG(false)
     }
@@ -603,7 +603,7 @@ function AdminDashboard() {
       setCGToDelete(null)
       await refreshData()
     } catch (error) {
-      alert(error instanceof Error ? error.message : 'Failed to delete Quest Circle')
+      alert(error instanceof Error ? error.message : 'Quest Circle not deleted. Retry.')
     } finally {
       setIsSavingCG(false)
     }
@@ -677,7 +677,7 @@ function AdminDashboard() {
       setExistingMinPhotoUrl(null)
       await refreshData()
     } catch (error) {
-      alert(error instanceof Error ? error.message : 'Failed to save ministry')
+      alert(error instanceof Error ? error.message : 'Ministry not saved. Retry.')
     } finally {
       setIsSavingMin(false)
     }
@@ -691,7 +691,7 @@ function AdminDashboard() {
       setMinToDelete(null)
       await refreshData()
     } catch (error) {
-      alert(error instanceof Error ? error.message : 'Failed to delete ministry')
+      alert(error instanceof Error ? error.message : 'Ministry not deleted. Retry.')
     } finally {
       setIsSavingMin(false)
     }
@@ -710,7 +710,7 @@ function AdminDashboard() {
       setSatForm({ name: '' })
       await refreshData()
     } catch (error) {
-      alert(error instanceof Error ? error.message : 'Failed to add satellite')
+      alert(error instanceof Error ? error.message : 'Satellite not added. Retry.')
     } finally {
       setIsSavingSat(false)
     }
@@ -724,7 +724,7 @@ function AdminDashboard() {
       setSatToDelete(null)
       await refreshData()
     } catch (error) {
-      alert(error instanceof Error ? error.message : 'Failed to delete satellite')
+      alert(error instanceof Error ? error.message : 'Satellite not deleted. Retry.')
     } finally {
       setIsSavingSat(false)
     }
@@ -794,7 +794,7 @@ function AdminDashboard() {
       const items = await getInventoryItems({ data: { accessToken, sortBy: 'name', sortOrder: 'asc' } })
       setInventoryItems(items)
     } catch (error) {
-      alert(error instanceof Error ? error.message : 'Failed to save inventory item')
+      alert(error instanceof Error ? error.message : 'Item not saved. Retry.')
     } finally {
       setIsSavingInventory(false)
     }
@@ -808,7 +808,7 @@ function AdminDashboard() {
       const items = await getInventoryItems({ data: { accessToken, sortBy: 'name', sortOrder: 'asc' } })
       setInventoryItems(items)
     } catch (error) {
-      alert(error instanceof Error ? error.message : 'Failed to delete inventory item')
+      alert(error instanceof Error ? error.message : 'Item not deleted. Retry.')
     }
   }
 
@@ -821,20 +821,20 @@ function AdminDashboard() {
       setInventoryCategories(cats)
       setNewCategoryName('')
     } catch (error) {
-      alert(error instanceof Error ? error.message : 'Failed to add category')
+      alert(error instanceof Error ? error.message : 'Category not added. Retry.')
     } finally {
       setIsSavingCategory(false)
     }
   }
 
   const handleDeleteCategory = async (cat: InventoryCategory) => {
-    if (!confirm(`Delete category "${cat.name}"?`)) return
+    if (!confirm(`Delete category "${cat.name}". Permanent.`)) return
     try {
       await deleteInventoryCategory({ data: { accessToken, id: cat.id } })
       const cats = await getInventoryCategories({ data: { accessToken } })
       setInventoryCategories(cats)
     } catch (error) {
-      alert(error instanceof Error ? error.message : 'Failed to delete category')
+      alert(error instanceof Error ? error.message : 'Category not deleted. Retry.')
     }
   }
 
@@ -1094,37 +1094,37 @@ function AdminDashboard() {
               <div className="grid grid-cols-3 md:grid-cols-6 gap-3">
                 <Card>
                   <CardContent className="p-3 text-center">
-                    <p className="text-2xl font-bold text-[#8B1538]">{isLoading ? '—' : formatNumber(totalMembers)}</p>
+                    <p className="text-2xl font-bold text-[#8B1538]">{isLoading ? '-' : formatNumber(totalMembers)}</p>
                     <p className="text-xs text-gray-500">Members</p>
                   </CardContent>
                 </Card>
                 <Card>
                   <CardContent className="p-3 text-center">
-                    <p className="text-2xl font-bold text-teal-600">{isLoading ? '—' : formatNumber(totalCellGroups)}</p>
+                    <p className="text-2xl font-bold text-teal-600">{isLoading ? '-' : formatNumber(totalCellGroups)}</p>
                     <p className="text-xs text-gray-500">Quest Circles</p>
                   </CardContent>
                 </Card>
                 <Card>
                   <CardContent className="p-3 text-center">
-                    <p className="text-2xl font-bold text-amber-600">{isLoading ? '—' : formatNumber(totalMinistries)}</p>
+                    <p className="text-2xl font-bold text-amber-600">{isLoading ? '-' : formatNumber(totalMinistries)}</p>
                     <p className="text-xs text-gray-500">Ministries</p>
                   </CardContent>
                 </Card>
                 <Card className="bg-purple-50 border-purple-200">
                   <CardContent className="p-3 text-center">
-                    <p className="text-2xl font-bold text-purple-600">{isLoading ? '—' : formatNumber(newbies)}</p>
+                    <p className="text-2xl font-bold text-purple-600">{isLoading ? '-' : formatNumber(newbies)}</p>
                     <p className="text-xs text-purple-500">New Friends</p>
                   </CardContent>
                 </Card>
                 <Card className="bg-yellow-50 border-yellow-200">
                   <CardContent className="p-3 text-center">
-                    <p className="text-2xl font-bold text-yellow-600">{isLoading ? '—' : formatNumber(growing)}</p>
+                    <p className="text-2xl font-bold text-yellow-600">{isLoading ? '-' : formatNumber(growing)}</p>
                     <p className="text-xs text-yellow-600">Schooling</p>
                   </CardContent>
                 </Card>
                 <Card className="bg-orange-50 border-orange-200">
                   <CardContent className="p-3 text-center">
-                    <p className="text-2xl font-bold text-orange-600">{isLoading ? '—' : formatNumber(discipleMakers)}</p>
+                    <p className="text-2xl font-bold text-orange-600">{isLoading ? '-' : formatNumber(discipleMakers)}</p>
                     <p className="text-xs text-orange-500">Disciple Makers</p>
                   </CardContent>
                 </Card>
@@ -1135,7 +1135,7 @@ function AdminDashboard() {
                 <CardHeader className="pb-3">
                   <CardTitle className="text-lg">Member Count</CardTitle>
                   <CardDescription>
-                    Total active members at end of each month — {new Date().getFullYear()}
+                    Total active members at end of each month, {new Date().getFullYear()}
                   </CardDescription>
                 </CardHeader>
                 <CardContent>
@@ -2268,7 +2268,7 @@ function AdminDashboard() {
                 <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                   <div>
                     <CardTitle>Quest Circles</CardTitle>
-                    <CardDescription>{isLoading ? 'Loading Quest Circles…' : `${filteredCellGroups.length} groups found`}</CardDescription>
+                    <CardDescription>{isLoading ? 'Loading Quest Circles…' : `${filteredCellGroups.length} Quest Circles found`}</CardDescription>
                   </div>
                   <div className="flex gap-2">
                     <ExportBtn id="cell-groups" onExport={exportCellGroups} />
@@ -2524,7 +2524,7 @@ function AdminDashboard() {
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
                       </svg>
                       <p className="font-medium mb-2">No transactions yet</p>
-                      <p className="text-sm mb-4">Record your first income or expense from the Finances Dashboard</p>
+                      <p className="text-sm mb-4">Income and expenses are recorded in the Finances Dashboard</p>
                       <Link to="/finances">
                         <Button>Go to Finances Dashboard</Button>
                       </Link>
@@ -2734,7 +2734,7 @@ function AdminDashboard() {
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
                     </svg>
                     <p className="font-medium">No items found</p>
-                    <p className="text-sm mt-1">Add your first inventory item to get started</p>
+                    <p className="text-sm mt-1">Add an item to start.</p>
                   </div>
                 ) : inventoryView === 'grid' ? (
                   <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
@@ -2863,7 +2863,7 @@ function AdminDashboard() {
                   <Card className="border-gray-200">
                     <CardHeader>
                       <CardTitle>Accounts &amp; Access</CardTitle>
-                      <CardDescription>Invite users, assign roles, and manage what each role can do.</CardDescription>
+                      <CardDescription>User invites, roles and permissions.</CardDescription>
                     </CardHeader>
                     <CardContent>
                       <div className="flex flex-wrap gap-3">
@@ -2878,7 +2878,7 @@ function AdminDashboard() {
                         </Link>
                       </div>
                       <p className="mt-3 text-xs text-gray-500">
-                        Finance access is protected by a private per-user PIN, set the first time each finance user opens the Finances page.
+                        Private per-user finance PIN, set on first Finances visit.
                       </p>
                       <p className="mt-1 text-xs text-gray-500">
                         Member sign-ups: member record claims from Quest Circle QR codes.
@@ -2912,7 +2912,7 @@ function AdminDashboard() {
           <DialogHeader>
             <DialogTitle>{editingCG ? 'Edit Quest Circle' : 'Add Quest Circle'}</DialogTitle>
             <DialogDescription>
-              {editingCG ? 'Update the Quest Circle details below.' : 'Fill in the details to create a new Quest Circle.'}
+              {editingCG ? 'Quest Circle details.' : 'New Quest Circle details.'}
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-4">
@@ -3004,7 +3004,7 @@ function AdminDashboard() {
           <DialogHeader>
             <DialogTitle className="text-red-700">Delete Quest Circle</DialogTitle>
             <DialogDescription>
-              Are you sure you want to delete "{cgToDelete?.name}"? This action cannot be undone.
+              Delete "{cgToDelete?.name}". Permanent, no undo.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
@@ -3022,7 +3022,7 @@ function AdminDashboard() {
           <DialogHeader>
             <DialogTitle>{editingMin ? 'Edit Ministry' : 'Add Ministry'}</DialogTitle>
             <DialogDescription>
-              {editingMin ? 'Update the ministry details below.' : 'Fill in the details to create a new ministry.'}
+              {editingMin ? 'Ministry details.' : 'New ministry details.'}
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-4">
@@ -3095,7 +3095,7 @@ function AdminDashboard() {
               {minPhotoPreview && (
                 <div className="mt-2 relative inline-block">
                   <img src={minPhotoPreview} alt="Preview" className="max-h-32 rounded border" />
-                  <button
+                  <button aria-label="Remove photo"
                     type="button"
                     className="absolute top-1 right-1 bg-white rounded-full p-0.5 shadow text-gray-500 hover:text-red-600"
                     onClick={() => {
@@ -3151,7 +3151,7 @@ function AdminDashboard() {
           <DialogHeader>
             <DialogTitle className="text-red-700">Delete Ministry</DialogTitle>
             <DialogDescription>
-              Are you sure you want to delete "{minToDelete?.name}"? This action cannot be undone.
+              Delete "{minToDelete?.name}". Permanent, no undo.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
@@ -3168,7 +3168,7 @@ function AdminDashboard() {
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Add Satellite</DialogTitle>
-            <DialogDescription>Enter the name for the new satellite location.</DialogDescription>
+            <DialogDescription>New satellite location name.</DialogDescription>
           </DialogHeader>
           <div className="py-4">
             <Label htmlFor="sat-name">Satellite Name *</Label>
@@ -3195,7 +3195,7 @@ function AdminDashboard() {
           <DialogHeader>
             <DialogTitle className="text-red-700">Delete Satellite</DialogTitle>
             <DialogDescription>
-              Are you sure you want to delete "{satToDelete?.name}"? This action cannot be undone.
+              Delete "{satToDelete?.name}". Permanent, no undo.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
@@ -3313,7 +3313,7 @@ function AdminDashboard() {
               {inventoryPhotoPreview && (
                 <div className="mt-3 relative inline-block">
                   <img src={inventoryPhotoPreview} alt="Preview" className="max-h-36 rounded border" />
-                  <button
+                  <button aria-label="Remove photo"
                     type="button"
                     className="absolute top-1 right-1 bg-white rounded-full p-1 shadow text-gray-500 hover:text-red-600"
                     onClick={() => {
@@ -3357,7 +3357,7 @@ function AdminDashboard() {
           <DialogHeader>
             <DialogTitle className="text-red-700">Delete Item</DialogTitle>
             <DialogDescription>
-              Are you sure you want to delete "{inventoryToDelete?.name}"? This action cannot be undone.
+              Delete "{inventoryToDelete?.name}". Permanent, no undo.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter className="flex-col sm:flex-row gap-2">
@@ -3396,7 +3396,7 @@ function AdminDashboard() {
                 {inventoryCategories.map((cat) => (
                   <div key={cat.id} className="flex items-center justify-between px-3 py-2 rounded-lg border bg-gray-50">
                     <span className="text-sm">{cat.name}</span>
-                    <button
+                    <button aria-label="Delete category"
                       onClick={() => handleDeleteCategory(cat)}
                       className="text-gray-400 hover:text-red-600 p-1"
                     >

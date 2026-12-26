@@ -76,9 +76,9 @@ function LoginPage() {
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
             </svg>
           </div>
-          <h2 className="text-2xl font-bold text-gray-900 mb-2">Check your email</h2>
+          <h2 className="text-2xl font-bold text-gray-900 mb-2">Check email</h2>
           <p className="text-gray-600 mb-6">
-            We've sent a magic link to <strong>{email}</strong>. Click the link in the email to sign in.
+            Magic link sent to <strong>{email}</strong>. Next step: open the link.
           </p>
           <button
             onClick={() => {
@@ -175,7 +175,7 @@ function LoginPage() {
                     onChange={(e) => setPassword(e.target.value)}
                     required
                     className="w-full px-4 py-3 rounded-lg border border-gray-300 focus:ring-2 focus:ring-[#8B1538] focus:border-transparent outline-none transition-all"
-                    placeholder="Enter your password"
+                    placeholder="Password"
                   />
                 </div>
               )}
@@ -205,7 +205,7 @@ function LoginPage() {
                 onClick={() => navigate({ to: '/auth/forgot-password' })}
                 className="text-sm text-[#8B1538] hover:underline"
               >
-                Forgot your password?
+                Forgot password
               </button>
             </div>
           )}

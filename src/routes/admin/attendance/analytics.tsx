@@ -122,7 +122,7 @@ function AttendanceAnalytics() {
       setStats(s)
       setServiceTypes(types)
     } catch (err) {
-      if (id === latestLoad.current) setError(err instanceof Error ? err.message : 'Failed to load analytics')
+      if (id === latestLoad.current) setError(err instanceof Error ? err.message : 'Analytics failed to load. Retry.')
     } finally {
       if (id === latestLoad.current) setLoading(false)
     }

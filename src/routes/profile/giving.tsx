@@ -110,7 +110,7 @@ function GivingPage() {
       // Clear any previously-loaded statement so stale (wrong-period) data can't
       // be shown or exported alongside the error.
       setStatement(null)
-      setError('We could not load your giving statement. Please try again.')
+      setError('Giving statement failed to load. Retry.')
     } finally {
       if (reqId === reqIdRef.current) setLoading(false)
     }
@@ -151,11 +151,11 @@ function GivingPage() {
         `giving-statement-${statement.member.name.replace(/\s+/g, '-').toLowerCase()}`,
         headers,
         rows,
-        `Statement of Account — ${statement.member.name}`
+        `Statement of Account, ${statement.member.name}`
       )
     } catch (err) {
       console.error('PDF export failed:', err)
-      setError('Could not generate the PDF. Please try again.')
+      setError('PDF export failed. Retry.')
     } finally {
       setExporting(false)
     }
@@ -174,7 +174,7 @@ function GivingPage() {
       )
     } catch (err) {
       console.error('Excel export failed:', err)
-      setError('Could not generate the Excel file. Please try again.')
+      setError('Excel export failed. Retry.')
     } finally {
       setExporting(false)
     }
@@ -203,7 +203,7 @@ function GivingPage() {
           </div>
           <h1 className="text-2xl sm:text-3xl font-bold">My Giving</h1>
           <p className="text-white/80 mt-1 text-sm sm:text-base">
-            Your personal Statement of Account — tithes, offerings, and missions
+            Statement of Account: tithes, offerings and missions
           </p>
         </div>
       </header>
@@ -262,8 +262,7 @@ function GivingPage() {
             </svg>
             <h2 className="text-lg font-bold text-gray-900 mb-2">No giving record yet</h2>
             <p className="text-gray-500 mb-6 max-w-md mx-auto">
-              Your account isn't linked to a member profile yet, so there's no giving
-              record to show. Contact an admin to link your account.
+              Account not linked to a member profile. Contact an admin to link it.
             </p>
             <Link
               to="/profile"
@@ -277,8 +276,7 @@ function GivingPage() {
         )}
 
         <p className="text-xs text-gray-400 text-center px-4">
-          This statement reflects contributions recorded by the church finance team.
-          If something looks incorrect, please contact the finance office.
+          Contributions as recorded by church finance. Corrections: finance office.
         </p>
       </div>
     </div>

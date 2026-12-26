@@ -242,6 +242,7 @@ function Field({ id, label, value, onChange, type = 'text', placeholder, autoCom
       <input
         id={id}
         type={type}
+        inputMode={type === 'tel' ? 'tel' : undefined}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}

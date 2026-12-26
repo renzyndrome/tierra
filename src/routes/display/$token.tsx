@@ -61,7 +61,7 @@ function DisplayPage() {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center bg-[#1A0A0E] text-white gap-2 p-6 text-center">
         <p className="text-xl font-semibold">Display not found</p>
-        <p className="text-white/60">This QR display link is invalid or the session was removed.</p>
+        <p className="text-white/60">Invalid display link or removed session.</p>
       </div>
     )
   }

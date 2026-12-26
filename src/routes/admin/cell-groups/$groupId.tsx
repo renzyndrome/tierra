@@ -88,7 +88,7 @@ function CellGroupDetailPage() {
       }
     } catch (err) {
       console.error('Error fetching cell group:', err)
-      setError('Failed to load Quest Circle')
+      setError('Quest Circle failed to load. Retry.')
     }
 
     setIsLoading(false)
@@ -152,7 +152,7 @@ function CellGroupDetailPage() {
       if (enrollFailedAfter(false, added)) setAddNotice(AGAPAY_ENROLL_FAILED_RETRY_ON_EDIT)
       await fetchCellGroup(false)
     } catch (err: any) {
-      alert(err.message || 'Failed to add member')
+      alert(err.message || 'Member not added. Retry.')
     }
     setIsUpdating(false)
   }
@@ -166,7 +166,7 @@ function CellGroupDetailPage() {
       setMemberToRemove(null)
       await fetchCellGroup(false)
     } catch (err: any) {
-      alert(err.message || 'Failed to remove member')
+      alert(err.message || 'Member not removed. Retry.')
     }
     setIsUpdating(false)
   }
@@ -188,7 +188,7 @@ function CellGroupDetailPage() {
       if (isLoading) {
         console.warn('[CellGroupDetail] Loading timed out after 10s')
         setIsLoading(false)
-        if (!cellGroup) setError('Loading timed out. Please try refreshing the page.')
+        if (!cellGroup) setError('Loading timed out. Refresh the page.')
       }
     }, 10000)
     return () => clearTimeout(timeout)
@@ -221,7 +221,7 @@ function CellGroupDetailPage() {
           </div>
         </header>
         <div className="max-w-7xl mx-auto px-4 py-12 text-center">
-          <p className="text-gray-600">{error || 'This Quest Circle does not exist.'}</p>
+          <p className="text-gray-600">{error || 'No Quest Circle at this address.'}</p>
           <Button onClick={() => navigate({ to: '/admin', search: { tab: 'cell-groups' } })} className="mt-4">
             Back to Quest Circles
           </Button>
@@ -491,6 +491,7 @@ function CellGroupDetailPage() {
                               disabled={isUpdating}
                               className="p-1 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded transition-colors disabled:opacity-50"
                               title="Remove member"
+                              aria-label="Remove member"
                             >
                               <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
@@ -694,7 +695,7 @@ function CellGroupDetailPage() {
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle>Add Member</DialogTitle>
-            <DialogDescription>Search for a member to add to {cellGroup.name}</DialogDescription>
+            <DialogDescription>Add a member to {cellGroup.name}</DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-2">
             <Input
@@ -760,7 +761,7 @@ function CellGroupDetailPage() {
           <DialogHeader>
             <DialogTitle>Remove Member</DialogTitle>
             <DialogDescription>
-              Remove <strong>{memberToRemove?.member.name}</strong> from {cellGroup.name}? They will be marked as inactive in this group.
+              Remove <strong>{memberToRemove?.member.name}</strong> from {cellGroup.name}. Marked inactive in this Quest Circle.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

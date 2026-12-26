@@ -28,7 +28,7 @@ function AuthConfirmPage() {
         const rawType = (params.get('type') || 'invite') as EmailOtpType
 
         if (!tokenHash || !VALID_TYPES.has(rawType)) {
-          setError('Invalid or expired confirmation link. Please request a new one.')
+          setError('Confirmation link invalid or expired. Request a new one.')
           return
         }
 
@@ -56,7 +56,7 @@ function AuthConfirmPage() {
         sessionStorage.removeItem('quest_redirect_after_login')
         navigate({ to: redirectPath })
       } catch {
-        setError('Something went wrong. Please try again.')
+        setError('Confirmation failed. Retry.')
       }
     }
     run()
@@ -88,7 +88,7 @@ function AuthConfirmPage() {
     <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-[#1A0A0E] via-[#2D1218] to-[#1A0A0E]">
       <div className="text-center">
         <div className="w-12 h-12 border-4 border-white border-t-transparent rounded-full animate-spin mx-auto mb-4" />
-        <p className="text-white text-lg">Confirming your invitation...</p>
+        <p className="text-white text-lg">Confirming invitation...</p>
       </div>
     </div>
   )

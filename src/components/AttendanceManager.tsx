@@ -110,7 +110,7 @@ export function AttendanceManager({ embedded = false }: AttendanceManagerProps) 
       setNewSatelliteId((prev) => prev || (sats.find((sat) => sat.name === MAIN_SATELLITE_NAME)?.id ?? ''))
       if (types.length > 0 && !newTypeId) setNewTypeId(types[0].id)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load sessions')
+      setError(err instanceof Error ? err.message : 'Sessions failed to load. Retry.')
     } finally {
       setLoading(false)
     }
@@ -148,7 +148,7 @@ export function AttendanceManager({ embedded = false }: AttendanceManagerProps) 
       await load()
       navigate({ to: '/admin/attendance/$sessionId', params: { sessionId: created.id } })
     } catch (err) {
-      setCreateError(err instanceof Error ? err.message : 'Failed to create session')
+      setCreateError(err instanceof Error ? err.message : 'Session not created. Retry.')
     } finally {
       setCreateBusy(false)
     }
@@ -161,7 +161,7 @@ export function AttendanceManager({ embedded = false }: AttendanceManagerProps) 
       await setSessionOpen({ data: { accessToken, sessionId: s.id, isOpen: !s.is_open } })
       await load()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to update session')
+      setError(err instanceof Error ? err.message : 'Session not updated. Retry.')
     } finally {
       setRowBusyId(null)
     }
@@ -190,7 +190,7 @@ export function AttendanceManager({ embedded = false }: AttendanceManagerProps) 
       await closeOverdueSessions({ data: { accessToken } })
       await load()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to close overdue sessions')
+      setError(err instanceof Error ? err.message : 'Overdue sessions not closed. Retry.')
     } finally {
       setClosingOverdue(false)
     }

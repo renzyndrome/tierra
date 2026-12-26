@@ -119,7 +119,7 @@ function EditMemberForm({ memberId }: { memberId: string }) {
         setAllMembers(membersLite)
       } catch (err) {
         console.error('Error fetching data:', err)
-        setError('Failed to load member data')
+        setError('Member failed to load. Retry.')
       } finally {
         setIsLoading(false)
       }
@@ -191,7 +191,7 @@ function EditMemberForm({ memberId }: { memberId: string }) {
       navigate({ to: '/admin', search: { tab: 'members' } })
     } catch (err) {
       console.error('Error updating member:', err)
-      setError(err instanceof Error ? err.message : 'Failed to update member')
+      setError(err instanceof Error ? err.message : 'Member not updated. Retry.')
       await reloadServerState()
     } finally {
       setIsSubmitting(false)
@@ -239,7 +239,7 @@ function EditMemberForm({ memberId }: { memberId: string }) {
       <div className="min-h-screen bg-gray-50 flex items-center justify-center">
         <div className="text-center">
           <h1 className="text-2xl font-bold text-gray-900 mb-2">Member Not Found</h1>
-          <p className="text-gray-500 mb-4">The member you're looking for doesn't exist.</p>
+          <p className="text-gray-500 mb-4">No member at this address.</p>
           <Link
             to="/admin"
             search={{ tab: 'members' }}
@@ -261,6 +261,7 @@ function EditMemberForm({ memberId }: { memberId: string }) {
             <Link
               to="/admin"
               search={{ tab: 'members' }}
+              aria-label="Back to Members"
               className="text-white/80 hover:text-white transition-colors"
             >
               <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -279,7 +280,7 @@ function EditMemberForm({ memberId }: { memberId: string }) {
         <Card>
           <CardHeader>
             <CardTitle>Member Information</CardTitle>
-            <CardDescription>Update the member's details</CardDescription>
+            <CardDescription>Member details</CardDescription>
           </CardHeader>
           <CardContent>
             {error && (
