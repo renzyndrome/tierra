@@ -247,8 +247,8 @@ export function findPhoneMatches<T extends NamedRecord & { phone?: string | null
  *   1. Confident name match (exact or high-confidence subset) — auto-link only
  *      when exactly ONE member clears AUTO_MATCH_CONFIDENCE. Ties (e.g. two
  *      family members sharing a name) stay ambiguous and go to review.
- *   2. Phone — auto-link (and disambiguate ties) when exactly one member has
- *      that normalized number.
+ *   2. Phone — only breaks a name tie: auto-link when exactly one of the tied
+ *      members has that normalized number. A phone alone never links.
  * Anything else returns null: the caller records the check-in as pending for
  * admin review rather than guessing.
  */
@@ -265,10 +265,10 @@ export function resolveMemberMatch<T extends DirectoryMember>(
   }
   if (byId.size === 1) return [...byId.values()][0]
 
-  // Phone can both stand alone and break a name tie.
+  // Phone only breaks a tie between members whose name already matched.
   const phone = normalizePhone(rawPhone)
   if (phone) {
-    const byPhone = directory.filter((m) => normalizePhone(m.phone) === phone)
+    const byPhone = [...byId.values()].filter((m) => normalizePhone(m.phone) === phone)
     if (byPhone.length === 1) return byPhone[0]
   }
 

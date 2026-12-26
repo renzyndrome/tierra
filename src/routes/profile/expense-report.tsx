@@ -21,14 +21,11 @@ import {
   getMyExpenseReport,
 } from '../../server/functions/expenseReports'
 import { downloadPDF } from '../../lib/export'
+import { churchToday } from '../../lib/sessionSchedule'
 
 export const Route = createFileRoute('/profile/expense-report')({
   component: ExpenseReportPage,
 })
-
-function currentYear(): number {
-  return new Date().getFullYear()
-}
 
 function formatDate(dateStr: string): string {
   try {
@@ -61,8 +58,8 @@ function ExpenseReportPage() {
   const [error, setError] = useState<string | null>(null)
 
   // Request form
-  const [startDate, setStartDate] = useState(`${currentYear()}-01-01`)
-  const [endDate, setEndDate] = useState(new Date().toISOString().split('T')[0])
+  const [startDate, setStartDate] = useState(`${churchToday().slice(0, 4)}-01-01`)
+  const [endDate, setEndDate] = useState(churchToday())
   const [note, setNote] = useState('')
   const [submitting, setSubmitting] = useState(false)
 

@@ -9,6 +9,7 @@ import { createServerAdminClient } from '../../lib/supabase'
 import { requirePermission } from './_authGuard'
 import { pickProvided } from '../../lib/pickProvided'
 import { toSafeSearchTerm } from '../../lib/searchTerm'
+import { isSignedUrl, storagePathFromPhotoValue } from '../../lib/inventoryPhoto'
 import type { InventoryItem, InventoryItemInsert, InventoryItemUpdate, InventoryCategory } from '../../lib/types'
 
 // ============================================
@@ -86,17 +87,8 @@ export const getInventoryItems = createServerFn({ method: 'GET' })
     const resolvedPaths: (string | null)[] = itemList.map((item) => {
       if (!item.photo_url) return null
 
-      let filePath = item.photo_url
-      if (filePath.startsWith('http')) {
-        // Legacy: full public URL stored — extract path after bucket name
-        const pathMatch = filePath.match(/\/storage\/v1\/object\/public\/media\/(.+)$/)
-        if (pathMatch) {
-          filePath = pathMatch[1]
-        } else {
-          console.error('[inventory] Could not extract path from URL:', filePath)
-          return null
-        }
-      }
+      const filePath = storagePathFromPhotoValue(item.photo_url)
+      if (filePath === null) console.error('[inventory] Could not extract path from URL')
       return filePath
     })
 
@@ -154,11 +146,7 @@ export const getInventoryItem = createServerFn({ method: 'GET' })
 
     const result = item as InventoryItem
     if (result.photo_url) {
-      let filePath = result.photo_url
-      if (filePath.startsWith('http')) {
-        const pathMatch = filePath.match(/\/storage\/v1\/object\/public\/media\/(.+)$/)
-        filePath = pathMatch ? pathMatch[1] : ''
-      }
+      const filePath = storagePathFromPhotoValue(result.photo_url)
       if (filePath) {
         const { data: signed } = await supabase.storage.from('media').createSignedUrl(filePath, 3600)
         return { ...result, photo_url: signed?.signedUrl ?? null }
@@ -177,6 +165,8 @@ export const createInventoryItem = createServerFn({ method: 'POST' })
   )
   .handler(async ({ data }): Promise<InventoryItem> => {
     const { accessToken, ...insert } = data
+    // A signed URL expires; it is never a photo path.
+    if (isSignedUrl(insert.photo_url)) delete insert.photo_url
     await requirePermission(accessToken, 'inventory.write')
     const supabase = createServerAdminClient()
 
@@ -207,7 +197,10 @@ export const updateInventoryItem = createServerFn({ method: 'POST' })
     }).parse(data)
     // .partial() still fills schema defaults (quantity, condition); write only
     // the fields the caller actually sent.
-    return { ...parsed, updates: pickProvided(parsed.updates, data.updates) }
+    const updates = pickProvided(parsed.updates, data.updates)
+    // A signed URL expires; keep the stored path instead of writing it.
+    if (isSignedUrl(updates.photo_url)) delete updates.photo_url
+    return { ...parsed, updates }
   })
   .handler(async ({ data }): Promise<InventoryItem> => {
     await requirePermission(data.accessToken, 'inventory.write')

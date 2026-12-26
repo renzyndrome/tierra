@@ -6,6 +6,7 @@ import { useState, useEffect, useCallback } from 'react'
 import { useAuth } from '../../../components/AuthProvider'
 import { AdminRoute } from '../../../components/ProtectedRoute'
 import { hasPermission } from '../../../lib/auth'
+import { churchToday } from '../../../lib/sessionSchedule'
 import { getInventoryItem } from '../../../server/functions/inventory'
 import {
   getMaintenanceLogs,
@@ -59,7 +60,7 @@ const conditionBadge: Record<string, string> = {
 }
 
 function todayISO(): string {
-  return new Date().toISOString().slice(0, 10)
+  return churchToday()
 }
 
 function InventoryItemDetail() {

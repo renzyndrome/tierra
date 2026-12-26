@@ -43,6 +43,7 @@ import {
 
 interface MembersTabContentProps {
   members: Member[]
+  archivedMembers?: Member[]
   satellites: Satellite[]
   isLoading: boolean
   onDataChanged: () => void
@@ -55,11 +56,15 @@ type ViewMode = 'card' | 'table'
 // COMPONENT
 // ============================================
 
-export function MembersTabContent({ members, satellites, isLoading, onDataChanged, memberIdsInCellGroups }: MembersTabContentProps) {
+export function MembersTabContent({ members: activeMembers, archivedMembers = [], satellites, isLoading, onDataChanged, memberIdsInCellGroups }: MembersTabContentProps) {
   const { session } = useAuth()
   const accessToken = session?.access_token ?? ''
   // View mode
   const [viewMode, setViewMode] = useState<ViewMode>('card')
+
+  // Active or archived records. Every filter below works on the chosen list.
+  const [recordView, setRecordView] = useState<'active' | 'archived'>('active')
+  const members = recordView === 'archived' ? archivedMembers : activeMembers
 
   // Filters (internal — separate from dashboard shared filters)
   const [searchQuery, setSearchQuery] = useState('')
@@ -181,6 +186,7 @@ export function MembersTabContent({ members, satellites, isLoading, onDataChange
   }
 
   const handleArchive = async (member: Member) => {
+    if (!confirm(`Archive ${member.name}. Restore from Archived.`)) return
     try {
       await archiveMember({ data: { accessToken, id: member.id } })
       onDataChanged()
@@ -228,6 +234,15 @@ export function MembersTabContent({ members, satellites, isLoading, onDataChange
               <CardDescription>{isLoading ? 'Loading members...' : `${filteredMembers.length} members found`}</CardDescription>
             </div>
             <div className="flex items-center gap-2">
+              <select
+                value={recordView}
+                onChange={(e) => setRecordView(e.target.value as 'active' | 'archived')}
+                aria-label="Record status"
+                className="px-3 py-1.5 border rounded-md text-sm bg-white"
+              >
+                <option value="active">Active</option>
+                <option value="archived">Archived</option>
+              </select>
               {/* View Toggle */}
               <div className="flex border rounded-lg overflow-hidden">
                 <button

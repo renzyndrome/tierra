@@ -36,6 +36,9 @@ import {
 } from 'recharts'
 import { MemberCard, MemberCardSkeleton } from '../../components/MemberCard'
 import { MembersTabContent } from '../../components/MembersTabContent'
+import { getArchivedMembers } from '../../server/functions/members'
+import { INITIAL_LOAD_STATE, loadStatus, recordLoad, type LoadGroup, type LoadState } from '../../lib/dashboardLoad'
+import { photoChange } from '../../lib/inventoryPhoto'
 import { CellGroupCard, CellGroupCardSkeleton } from '../../components/CellGroupCard'
 import { MinistryCard, MinistryCardSkeleton } from '../../components/MinistryCard'
 import type { Member, CellGroupWithRelations, MinistryWithRelations, Satellite, FinancialOverview, InventoryItem, InventoryCategory, Permission } from '../../lib/types'
@@ -69,6 +72,28 @@ export const Route = createFileRoute('/admin/')({
     tab: (search.tab as string) || undefined,
   }),
 })
+
+// A tab's content, with an error and Retry when its data failed to load.
+// Content that never loaded stays hidden, so it cannot read as zero.
+function LoadGate({ state, groups, onRetry, children }: {
+  state: LoadState
+  groups: LoadGroup[]
+  onRetry: () => void
+  children: React.ReactNode
+}) {
+  const { message, blank } = loadStatus(state, groups)
+  return (
+    <>
+      {message && (
+        <div role="alert" className="mb-4 flex items-center justify-between gap-3 p-3 rounded-lg border border-red-200 bg-red-50 text-sm text-red-700">
+          <span>{message}</span>
+          <Button size="sm" variant="outline" onClick={onRetry}>Retry</Button>
+        </div>
+      )}
+      {!blank && children}
+    </>
+  )
+}
 
 function AdminDashboard() {
   const navigate = useNavigate()
@@ -110,6 +135,15 @@ function AdminDashboard() {
   const [satellites, setSatellites] = useState<Satellite[]>([])
   const [financialOverview, setFinancialOverview] = useState<FinancialOverview | null>(null)
   const [isLoading, setIsLoading] = useState(true)
+  // Archived and inactive records, kept apart so counts, exports and pickers
+  // above stay on active records only.
+  const [archivedMembers, setArchivedMembers] = useState<Member[]>([])
+  const [inactiveCellGroups, setInactiveCellGroups] = useState<CellGroupWithRelations[]>([])
+  const [inactiveMinistries, setInactiveMinistries] = useState<MinistryWithRelations[]>([])
+  const [circleStatus, setCircleStatus] = useState<'active' | 'inactive'>('active')
+  const [ministryStatus, setMinistryStatus] = useState<'active' | 'inactive'>('active')
+  const [loadState, setLoadState] = useState<LoadState>(INITIAL_LOAD_STATE)
+  const retryLoad = () => setRefreshTrigger(p => p + 1)
 
   // Filters
   const [searchQuery, setSearchQuery] = useState('')
@@ -207,7 +241,7 @@ function AdminDashboard() {
   const exportCellGroups = (format: 'excel' | 'pdf') => {
     setShowExportMenu(null)
     const headers = ['Name', 'Satellite', 'Leader', 'Co-Leader', 'Meeting Day', 'Meeting Time', 'Location', 'Members', 'Active']
-    const rows = cellGroups.map(g => [
+    const rows = (circleStatus === 'inactive' ? inactiveCellGroups : cellGroups).map(g => [
       g.name,
       g.satellite?.name || '',
       g.leader?.name || '',
@@ -226,7 +260,7 @@ function AdminDashboard() {
   const exportMinistries = (format: 'excel' | 'pdf') => {
     setShowExportMenu(null)
     const headers = ['Name', 'Department', 'Head', 'Active Members', 'Active']
-    const rows = ministries.map(m => [
+    const rows = (ministryStatus === 'inactive' ? inactiveMinistries : ministries).map(m => [
       m.name,
       m.department || '',
       m.head?.name || '',
@@ -330,87 +364,138 @@ function AdminDashboard() {
 
   // Fetch all dashboard data
   const hasFetchedRef = useRef(false)
+  // Read at call time: a focus refetch after a token refresh needs the new one.
+  const accessTokenRef = useRef(accessToken)
+  accessTokenRef.current = accessToken
+
+  // Each data group loads only when the role may read it.
+  const mayRead = (permission: Permission) =>
+    profile ? hasPermission(profile.role, permission, permMatrix) : false
+  const canReadMembers = mayRead('members.read')
+  const canReadFinances = mayRead('finances.read')
+  const canReadInventory = mayRead('inventory.read')
+
+  const loadDashboard = async (isCancelled: () => boolean) => {
+    const record = (group: LoadGroup, ok: boolean, extraOk = true) =>
+      setLoadState(prev => recordLoad(prev, group, ok, extraOk))
+    // Not readable by this role: drop any error left from before.
+    const forget = (group: LoadGroup) =>
+      setLoadState(prev => ({ ...prev, [group]: INITIAL_LOAD_STATE[group] }))
+
+    const circleQuery = (active: boolean) =>
+      supabase.from('cell_groups').select(`
+        *,
+        leader:members!cell_groups_leader_id_fkey(id, name, photo_url),
+        co_leader:members!cell_groups_co_leader_id_fkey(id, name, photo_url),
+        satellite:satellites(id, name),
+        members:member_cell_groups(id, member_id, is_active)
+      `).eq('is_active', active).order('name')
+    const ministryQuery = (active: boolean) =>
+      supabase.from('ministries').select(`
+        *,
+        head:members(id, name, photo_url, city, discipleship_stage),
+        members:member_ministries(id, role, is_active)
+      `).eq('is_active', active).order('name')
+    // Count only ACTIVE memberships (exclude members who left the circle).
+    // null reads as active (the column defaults to true).
+    const withCircleCount = (rows: any[]) => rows.map(g => ({
+      ...g,
+      member_count: (g.members || []).filter((mm: any) => mm.is_active !== false).length,
+    })) as CellGroupWithRelations[]
+    const withMinistryCount = (rows: any[]) => rows.map(m => ({
+      ...m,
+      member_count: (m.members || []).filter((mm: any) => mm.is_active).length,
+    })) as MinistryWithRelations[]
+
+    let membersOk = false
+    try {
+      const [satsRes, memsRes, groupsRes, minsRes, offGroupsRes, offMinsRes] = await Promise.all([
+        supabase.from('satellites').select('*').order('name'),
+        supabase.from('members').select('*').eq('is_archived', false).order('name'),
+        circleQuery(true),
+        ministryQuery(true),
+        circleQuery(false),
+        ministryQuery(false),
+      ])
+
+      if (isCancelled()) return
+
+      if (satsRes.data) setSatellites(satsRes.data as Satellite[])
+      if (memsRes.data) setMembers(memsRes.data as Member[])
+      if (groupsRes.data) setCellGroups(withCircleCount(groupsRes.data))
+      if (minsRes.data) setMinistries(withMinistryCount(minsRes.data))
+      if (offGroupsRes.data) setInactiveCellGroups(withCircleCount(offGroupsRes.data))
+      if (offMinsRes.data) setInactiveMinistries(withMinistryCount(offMinsRes.data))
+      record('satellites', !satsRes.error)
+      membersOk = !memsRes.error
+      record('members', membersOk)
+      record('cellGroups', !groupsRes.error, !offGroupsRes.error)
+      record('ministries', !minsRes.error, !offMinsRes.error)
+    } catch (err) {
+      console.error('[Dashboard] fetchData error:', err)
+      if (isCancelled()) return
+      for (const group of ['satellites', 'members', 'cellGroups', 'ministries'] as const) record(group, false)
+    }
+
+    // Core lists are in (or failed): stop the page spinner.
+    setIsLoading(false)
+    hasFetchedRef.current = true
+
+    // Finances and inventory load apart, so one failure never blanks the other.
+    const loadFinances = async () => {
+      if (!canReadFinances) return forget('finances')
+      try {
+        const overview = await getFinancialOverview({ data: { accessToken: accessTokenRef.current } })
+        if (isCancelled()) return
+        setFinancialOverview(overview)
+        record('finances', true)
+      } catch (err) {
+        console.error('[Dashboard] finances fetch error:', err)
+        if (!isCancelled()) record('finances', false)
+      }
+    }
+    const loadInventory = async () => {
+      if (!canReadInventory) return forget('inventory')
+      try {
+        const token = accessTokenRef.current
+        const [items, categories] = await Promise.all([
+          getInventoryItems({ data: { accessToken: token, sortBy: 'name', sortOrder: 'asc' } }),
+          getInventoryCategories({ data: { accessToken: token } }),
+        ])
+        if (isCancelled()) return
+        setInventoryItems(items)
+        setInventoryCategories(categories)
+        record('inventory', true)
+      } catch (err) {
+        console.error('[Dashboard] inventory fetch error:', err)
+        if (!isCancelled()) record('inventory', false)
+      }
+    }
+    // Archived members go through a server function. Loaded here, after the
+    // core lists, with the token that is current at this point.
+    const loadArchived = async () => {
+      if (!canReadMembers || !membersOk) return
+      try {
+        const archived = await getArchivedMembers({ data: { accessToken: accessTokenRef.current } })
+        if (isCancelled()) return
+        setArchivedMembers(archived)
+        record('members', true, true)
+      } catch (err) {
+        console.error('[Dashboard] archived members fetch error:', err)
+        if (!isCancelled()) record('members', true, false)
+      }
+    }
+    await Promise.all([loadFinances(), loadInventory(), loadArchived()])
+  }
 
   useEffect(() => {
     if (!isAuthenticated) return
 
     let cancelled = false
 
-    const doFetch = async (showLoading: boolean) => {
+    const doFetch = (showLoading: boolean) => {
       if (showLoading) setIsLoading(true)
-
-      try {
-        const [satsRes, memsRes, groupsRes, minsRes] = await Promise.all([
-          supabase.from('satellites').select('*').order('name'),
-          supabase.from('members').select('*').eq('is_archived', false).order('name'),
-          supabase.from('cell_groups').select(`
-            *,
-            leader:members!cell_groups_leader_id_fkey(id, name, photo_url),
-            co_leader:members!cell_groups_co_leader_id_fkey(id, name, photo_url),
-            satellite:satellites(id, name),
-            members:member_cell_groups(id, member_id, is_active)
-          `).eq('is_active', true).order('name'),
-          supabase.from('ministries').select(`
-            *,
-            head:members(id, name, photo_url, city, discipleship_stage),
-            members:member_ministries(id, role, is_active)
-          `).eq('is_active', true).order('name'),
-        ])
-
-        if (cancelled) return
-
-        if (satsRes.data) setSatellites(satsRes.data as Satellite[])
-        if (memsRes.data) setMembers(memsRes.data as Member[])
-        if (groupsRes.data) {
-          const groupsWithCount = groupsRes.data.map(g => ({
-            ...g,
-            // Count only ACTIVE memberships (exclude members who left the circle).
-            // null reads as active (the column defaults to true).
-            member_count: ((g as any).members || []).filter((mm: any) => mm.is_active !== false).length,
-          }))
-          setCellGroups(groupsWithCount as CellGroupWithRelations[])
-        }
-        if (minsRes.data) {
-          const minsWithCount = minsRes.data.map(m => ({
-            ...m,
-            member_count: ((m as any).members || []).filter((mm: any) => mm.is_active).length,
-          }))
-          setMinistries(minsWithCount as MinistryWithRelations[])
-        }
-      } catch (err) {
-        console.error('[Dashboard] fetchData error:', err)
-      }
-
-      // Always stop loading after core queries (success or fail)
-      if (!cancelled) {
-        setIsLoading(false)
-        hasFetchedRef.current = true
-      }
-
-      // Fetch financial overview and inventory in the background. The finance
-      // overview is server-guarded on finances.read, so only fetch it when the
-      // caller holds that permission; degrade to null (empty finance card) for
-      // everyone else so the inventory fetch is never affected.
-      try {
-        const canReadFinances = profile ? hasPermission(profile.role, 'finances.read', permMatrix) : false
-        const overviewToken = session?.access_token
-        const finOverviewPromise =
-          canReadFinances && overviewToken
-            ? getFinancialOverview({ data: { accessToken: overviewToken } }).catch(() => null)
-            : Promise.resolve(null)
-        const [finOverview, inventoryData, categoriesData] = await Promise.all([
-          finOverviewPromise,
-          getInventoryItems({ data: { accessToken, sortBy: 'name', sortOrder: 'asc' } }),
-          getInventoryCategories({ data: { accessToken } }),
-        ])
-        if (!cancelled) {
-          setFinancialOverview(finOverview)
-          setInventoryItems(inventoryData)
-          setInventoryCategories(categoriesData)
-        }
-      } catch (evtErr) {
-        if (!cancelled) console.error('[Dashboard] finances/inventory fetch error:', evtErr)
-      }
+      loadDashboard(() => cancelled)
     }
 
     // Start fetch immediately (no debounce)
@@ -436,7 +521,7 @@ function AdminDashboard() {
       window.removeEventListener('focus', maybeRefetch)
       document.removeEventListener('visibilitychange', maybeRefetch)
     }
-  }, [isAuthenticated, refreshTrigger])
+  }, [isAuthenticated, refreshTrigger, canReadMembers, canReadFinances, canReadInventory])
 
   // Check admin access
   const isAdmin = profile?.role === 'admin'
@@ -478,66 +563,7 @@ function AdminDashboard() {
   }
 
   // Refresh data without showing loading spinner
-  const refreshData = async () => {
-    try {
-      const [satsRes, memsRes, groupsRes, minsRes] = await Promise.all([
-        supabase.from('satellites').select('*').order('name'),
-        supabase.from('members').select('*').eq('is_archived', false).order('name'),
-        supabase.from('cell_groups').select(`
-          *,
-          leader:members!cell_groups_leader_id_fkey(id, name, photo_url),
-          co_leader:members!cell_groups_co_leader_id_fkey(id, name, photo_url),
-          satellite:satellites(id, name),
-          members:member_cell_groups(id, member_id, is_active)
-        `).eq('is_active', true).order('name'),
-        supabase.from('ministries').select(`
-          *,
-          head:members(id, name, photo_url, city, discipleship_stage),
-          members:member_ministries(id, role, is_active)
-        `).eq('is_active', true).order('name'),
-      ])
-
-      if (satsRes.data) setSatellites(satsRes.data as Satellite[])
-      if (memsRes.data) setMembers(memsRes.data as Member[])
-      if (groupsRes.data) {
-        const groupsWithCount = groupsRes.data.map(g => ({
-          ...g,
-          // Count only ACTIVE memberships (exclude members who left the circle).
-          // null reads as active (the column defaults to true).
-          member_count: ((g as any).members || []).filter((mm: any) => mm.is_active !== false).length,
-        }))
-        setCellGroups(groupsWithCount as CellGroupWithRelations[])
-      }
-      if (minsRes.data) {
-        const minsWithCount = minsRes.data.map(m => ({
-          ...m,
-          member_count: ((m as any).members || []).filter((mm: any) => mm.is_active).length,
-        }))
-        setMinistries(minsWithCount as MinistryWithRelations[])
-      }
-
-      try {
-        const canReadFinances = profile ? hasPermission(profile.role, 'finances.read', permMatrix) : false
-        const overviewToken = session?.access_token
-        const finOverviewPromise =
-          canReadFinances && overviewToken
-            ? getFinancialOverview({ data: { accessToken: overviewToken } }).catch(() => null)
-            : Promise.resolve(null)
-        const [finOverview, inventoryData, categoriesData] = await Promise.all([
-          finOverviewPromise,
-          getInventoryItems({ data: { accessToken, sortBy: 'name', sortOrder: 'asc' } }),
-          getInventoryCategories({ data: { accessToken } }),
-        ])
-        setFinancialOverview(finOverview)
-        setInventoryItems(inventoryData)
-        setInventoryCategories(categoriesData)
-      } catch (evtErr) {
-        console.error('[Dashboard] finances/inventory fetch error:', evtErr)
-      }
-    } catch (err) {
-      console.error('[Dashboard] refreshData error:', err)
-    }
-  }
+  const refreshData = () => loadDashboard(() => false)
 
   // ============================================
   // QUEST CIRCLE CRUD HANDLERS
@@ -767,20 +793,19 @@ function AdminDashboard() {
     if (!inventoryForm.name.trim()) return
     setIsSavingInventory(true)
     try {
-      let photoUrl = inventoryPhotoRemoved ? null : (editingInventory?.photo_url || null)
+      // Only a new upload or a removal touches the photo. The item holds a
+      // signed URL, which must not go back as the stored path.
+      let uploadedPath: string | null = null
 
       if (inventoryPhotoFile) {
-        try {
-          const tempId = editingInventory?.id || crypto.randomUUID()
-          const { url, error: uploadErr } = await uploadInventoryPhoto(tempId, inventoryPhotoFile)
-          if (uploadErr) {
-            console.error('Photo upload failed:', uploadErr)
-          } else {
-            photoUrl = url
-          }
-        } catch (uploadError) {
-          console.error('Photo upload failed:', uploadError)
+        // A failed upload stops the save, so the current photo is never lost.
+        const tempId = editingInventory?.id || crypto.randomUUID()
+        const { url, error: uploadErr } = await uploadInventoryPhoto(tempId, inventoryPhotoFile)
+        if (uploadErr || !url) {
+          console.error('Photo upload failed:', uploadErr)
+          throw new Error('Photo upload failed. Item not saved. Retry with a smaller file.')
         }
+        uploadedPath = url
       }
 
       const payload = {
@@ -791,7 +816,7 @@ function AdminDashboard() {
         category: inventoryForm.category || null,
         condition: inventoryForm.condition as 'Good' | 'Fair' | 'Needs Repair' | 'Damaged',
         date_purchased: inventoryForm.date_purchased || null,
-        photo_url: photoUrl,
+        ...photoChange({ uploadedPath, removed: inventoryPhotoRemoved }),
       }
 
       if (editingInventory) {
@@ -867,20 +892,22 @@ function AdminDashboard() {
     return { totalItems, uniqueItems: inventoryItems.length, byLocation, needsRepair }
   }, [inventoryItems])
 
-  const filteredCellGroups = useMemo(() => cellGroups.filter((group) => {
+  const shownCellGroups = circleStatus === 'inactive' ? inactiveCellGroups : cellGroups
+  const filteredCellGroups = useMemo(() => shownCellGroups.filter((group) => {
     const matchesSearch = !searchQuery ||
       group.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
       group.description?.toLowerCase().includes(searchQuery.toLowerCase())
     const matchesSatellite = !selectedSatellite || group.satellite_id === selectedSatellite
     return matchesSearch && matchesSatellite
-  }), [cellGroups, searchQuery, selectedSatellite])
+  }), [shownCellGroups, searchQuery, selectedSatellite])
 
-  const filteredMinistries = useMemo(() => ministries.filter((ministry) => {
+  const shownMinistries = ministryStatus === 'inactive' ? inactiveMinistries : ministries
+  const filteredMinistries = useMemo(() => shownMinistries.filter((ministry) => {
     const matchesSearch = !searchQuery ||
       ministry.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
       ministry.description?.toLowerCase().includes(searchQuery.toLowerCase())
     return matchesSearch
-  }), [ministries, searchQuery])
+  }), [shownMinistries, searchQuery])
 
   // Ministry role counts (from member_ministries join)
   const ministryRoleCounts = useMemo(() => {
@@ -1093,6 +1120,7 @@ function AdminDashboard() {
 
           {/* Overview Tab */}
           <TabsContent value="overview">
+            <LoadGate state={loadState} groups={['members', 'cellGroups', 'ministries', 'satellites']} onRetry={retryLoad}>
             <div className="space-y-6">
               <div className="flex justify-end">
                 <ExportBtn id="overview" onExport={exportOverview} />
@@ -1574,10 +1602,12 @@ function AdminDashboard() {
                 </CardContent>
               </Card>
             </div>
+            </LoadGate>
           </TabsContent>
 
           {/* Satellites Tab */}
           <TabsContent value="satellites">
+            <LoadGate state={loadState} groups={['satellites', 'members', 'cellGroups']} onRetry={retryLoad}>
             <div className="flex justify-end mb-4">
               <ExportBtn id="satellites" onExport={exportSatellites} />
             </div>
@@ -2248,21 +2278,26 @@ function AdminDashboard() {
                 </div>
               </div>
             )}
+            </LoadGate>
           </TabsContent>
 
           {/* Members Tab */}
           <TabsContent value="members">
+            <LoadGate state={loadState} groups={['members', 'satellites', 'cellGroups']} onRetry={retryLoad}>
             <MembersTabContent
               members={members}
+              archivedMembers={archivedMembers}
               satellites={satellites}
               isLoading={isLoading}
               onDataChanged={() => setRefreshTrigger(p => p + 1)}
-              memberIdsInCellGroups={memberIdsInCellGroups}
+              memberIdsInCellGroups={loadState.cellGroups.loaded ? memberIdsInCellGroups : undefined}
             />
+            </LoadGate>
           </TabsContent>
 
           {/* Quest Circles Tab */}
           <TabsContent value="cell-groups">
+            <LoadGate state={loadState} groups={['cellGroups']} onRetry={retryLoad}>
             <Card>
               <CardHeader>
                 <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -2315,6 +2350,15 @@ function AdminDashboard() {
                       <option key={sat.id} value={sat.id}>{sat.name}</option>
                     ))}
                   </select>
+                  <select
+                    value={circleStatus}
+                    onChange={(e) => setCircleStatus(e.target.value as 'active' | 'inactive')}
+                    aria-label="Quest Circle status"
+                    className="px-3 py-2 border rounded-lg"
+                  >
+                    <option value="active">Active</option>
+                    <option value="inactive">Inactive</option>
+                  </select>
                 </div>
 
                 {isLoading ? (
@@ -2340,10 +2384,12 @@ function AdminDashboard() {
                 )}
               </CardContent>
             </Card>
+            </LoadGate>
           </TabsContent>
 
           {/* Ministries Tab */}
           <TabsContent value="ministries">
+            <LoadGate state={loadState} groups={['ministries']} onRetry={retryLoad}>
             <div className="flex justify-end mb-4">
               <ExportBtn id="ministries" onExport={exportMinistries} />
             </div>
@@ -2387,12 +2433,23 @@ function AdminDashboard() {
               </CardHeader>
               <CardContent>
                 {/* Search */}
-                <div className="mb-6">
-                  <Input
-                    placeholder="Search by name or description..."
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                  />
+                <div className="flex flex-col md:flex-row gap-4 mb-6">
+                  <div className="flex-1">
+                    <Input
+                      placeholder="Search by name or description..."
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                    />
+                  </div>
+                  <select
+                    value={ministryStatus}
+                    onChange={(e) => setMinistryStatus(e.target.value as 'active' | 'inactive')}
+                    aria-label="Ministry status"
+                    className="px-3 py-2 border rounded-lg"
+                  >
+                    <option value="active">Active</option>
+                    <option value="inactive">Inactive</option>
+                  </select>
                 </div>
 
                 {isLoading ? (
@@ -2418,10 +2475,12 @@ function AdminDashboard() {
                 )}
               </CardContent>
             </Card>
+            </LoadGate>
           </TabsContent>
 
           {/* Finances Tab */}
           <TabsContent value="finances">
+            <LoadGate state={loadState} groups={['finances']} onRetry={retryLoad}>
             {!financesUnlocked ? (
               <FinancePinGate onUnlock={() => setFinancesUnlocked(true)} />
             ) : (
@@ -2431,7 +2490,7 @@ function AdminDashboard() {
                 <Card>
                   <CardContent className="p-4 text-center">
                     <p className={`text-3xl font-bold ${(financialOverview?.currentBalance ?? 0) >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>
-                      {formatCurrency(financialOverview?.currentBalance ?? 0)}
+                      {financialOverview ? formatCurrency(financialOverview.currentBalance) : '-'}
                     </p>
                     <p className="text-sm text-gray-500">Current Balance</p>
                   </CardContent>
@@ -2439,7 +2498,7 @@ function AdminDashboard() {
                 <Card>
                   <CardContent className="p-4 text-center">
                     <p className="text-3xl font-bold text-emerald-600">
-                      {formatCurrency(financialOverview?.totalIncome ?? 0)}
+                      {financialOverview ? formatCurrency(financialOverview.totalIncome) : '-'}
                     </p>
                     <p className="text-sm text-gray-500">Total Income</p>
                   </CardContent>
@@ -2447,7 +2506,7 @@ function AdminDashboard() {
                 <Card>
                   <CardContent className="p-4 text-center">
                     <p className="text-3xl font-bold text-red-600">
-                      {formatCurrency(financialOverview?.totalExpenses ?? 0)}
+                      {financialOverview ? formatCurrency(financialOverview.totalExpenses) : '-'}
                     </p>
                     <p className="text-sm text-gray-500">Total Expenses</p>
                   </CardContent>
@@ -2473,7 +2532,7 @@ function AdminDashboard() {
                   </div>
                 </CardHeader>
                 <CardContent>
-                  {isLoading ? (
+                  {isLoading || !loadState.finances.loaded ? (
                     <div className="space-y-3">
                       {[...Array(5)].map((_, i) => (
                         <div key={i} className="animate-pulse flex items-center justify-between py-2">
@@ -2568,10 +2627,12 @@ function AdminDashboard() {
               ) : null}
             </div>
             )}
+            </LoadGate>
           </TabsContent>
 
           {/* Inventory Tab */}
           <TabsContent value="inventory">
+            <LoadGate state={loadState} groups={['inventory']} onRetry={retryLoad}>
             <Card>
               <CardHeader className="px-4 sm:px-6">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -2684,7 +2745,7 @@ function AdminDashboard() {
                 </div>
 
                 {/* Items */}
-                {isLoading ? (
+                {isLoading || !loadState.inventory.loaded ? (
                   <div className="space-y-3">
                     {[...Array(4)].map((_, i) => (
                       <div key={i} className="animate-pulse border rounded-lg p-4 flex gap-3">
@@ -2815,6 +2876,7 @@ function AdminDashboard() {
                 )}
               </CardContent>
             </Card>
+            </LoadGate>
           </TabsContent>
 
           {/* Attendance Tab */}

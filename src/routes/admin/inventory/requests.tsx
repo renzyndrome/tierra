@@ -234,7 +234,9 @@ function BorrowRequestsPage() {
     runAction(() => approveBorrowRequest({ data: { accessToken: accessToken!, id } }))
 
   const handleReject = (id: string) => {
-    const notes = window.prompt('Reason for rejection (optional):') ?? undefined
+    const notes = window.prompt('Reason for rejection (optional):')
+    // null = Cancel on the prompt. An empty reason still rejects.
+    if (notes === null) return
     return runAction(() => rejectBorrowRequest({ data: { accessToken: accessToken!, id, notes } }))
   }
 

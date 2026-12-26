@@ -3,6 +3,9 @@
 import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
 import { createServerAdminClient } from '../../lib/supabase'
+import { parseFinanceSearch } from '../../lib/financeSearch'
+import { monthsBefore, recentMonthKeys } from '../../lib/monthKeys'
+import { churchToday } from '../../lib/sessionSchedule'
 import { getCaller, requirePermission } from './_authGuard'
 import type {
   FinancialTransaction,
@@ -79,8 +82,13 @@ export const getFinancialTransactions = createServerFn({ method: 'GET' })
       )
 
     // Apply filters
-    if (data.search) {
-      const searchTerm = data.search.trim()
+    if (data.search?.trim()) {
+      const { term: searchTerm, amount } = parseFinanceSearch(data.search)
+
+      // Punctuation only: match nothing rather than every row.
+      if (!searchTerm) {
+        return { data: [], pagination: { page: data.page, limit: data.limit, total: 0, totalPages: 0 } }
+      }
 
       // Search member names via a separate lookup (PostgREST can't search across joins in .or())
       const [membersRes, satellitesRes] = await Promise.all([
@@ -91,9 +99,8 @@ export const getFinancialTransactions = createServerFn({ method: 'GET' })
       let orConditions = `description.ilike.%${searchTerm}%,category.ilike.%${searchTerm}%,reference_number.ilike.%${searchTerm}%,notes.ilike.%${searchTerm}%,transaction_type.ilike.%${searchTerm}%`
 
       // Match by amount if search term is a number
-      const asNumber = parseFloat(searchTerm)
-      if (!isNaN(asNumber)) {
-        orConditions += `,amount.eq.${asNumber}`
+      if (amount !== null) {
+        orConditions += `,amount.eq.${amount}`
       }
 
       if (membersRes.data && membersRes.data.length > 0) {
@@ -141,6 +148,8 @@ export const getFinancialTransactions = createServerFn({ method: 'GET' })
     // Sort and paginate
     query = query
       .order(data.sortBy, { ascending: data.sortOrder === 'asc' })
+      // Unique tie-breaker: rows with equal sort values keep one page each.
+      .order('id', { ascending: true })
       .range(from, to)
 
     const { data: transactions, error, count } = await query
@@ -397,9 +406,10 @@ export const getFinancialChartData = createServerFn({ method: 'GET' })
       const supabase = createServerAdminClient()
 
       // Calculate start date (N months ago)
-      const startDate = new Date()
-      startDate.setMonth(startDate.getMonth() - data.months)
-      const startDateStr = startDate.toISOString().split('T')[0]
+      const today = churchToday()
+      // From day 1 of the first listed month, so the category totals cover the
+      // same days as the monthly bars.
+      const startDateStr = `${recentMonthKeys(today, data.months)[0] ?? monthsBefore(today, data.months).slice(0, 7)}-01`
 
       let query = supabase
         .from('financial_transactions')
@@ -427,10 +437,7 @@ export const getFinancialChartData = createServerFn({ method: 'GET' })
       const monthlyCategoryMap: Record<string, { Tithe: number; Offering: number; Missions: number; Expenses: number }> = {}
 
       // Pre-fill months
-      for (let i = 0; i < data.months; i++) {
-        const d = new Date()
-        d.setMonth(d.getMonth() - (data.months - 1 - i))
-        const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
+      for (const key of recentMonthKeys(today, data.months)) {
         monthlyMap[key] = { income: 0, expenses: 0 }
         monthlyCategoryMap[key] = { Tithe: 0, Offering: 0, Missions: 0, Expenses: 0 }
       }
@@ -534,9 +541,9 @@ export const getTitheInsights = createServerFn({ method: 'GET' })
     await requirePermission(data.accessToken, 'finances.read')
     const supabase = createServerAdminClient()
 
-    const now = new Date()
-    const currentYear = now.getFullYear()
-    const currentMonthNum = now.getMonth() // 0-indexed
+    const today = churchToday()
+    const currentYear = Number(today.slice(0, 4))
+    const currentMonthNum = Number(today.slice(5, 7)) - 1 // 0-indexed
 
     // Current month range
     const currentStart = `${currentYear}-${String(currentMonthNum + 1).padStart(2, '0')}-01`

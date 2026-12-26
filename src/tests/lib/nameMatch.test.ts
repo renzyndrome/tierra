@@ -106,9 +106,12 @@ describe('resolveMemberMatch', () => {
     expect(match?.id).toBe('c')
   })
 
-  it('matches on phone even when the name is unknown', () => {
-    const match = resolveMemberMatch('Totally Different', '0999 000 1111', directory)
-    expect(match?.id).toBe('b')
+  it('does NOT match on phone when the name does not match', () => {
+    expect(resolveMemberMatch('Totally Different', '0999 000 1111', directory)).toBeNull()
+  })
+
+  it('does NOT let a phone outside the name matches break a name tie', () => {
+    expect(resolveMemberMatch('John Cruz', '0999 000 1111', directory)).toBeNull()
   })
 
   it('returns null when neither name nor phone resolve', () => {
