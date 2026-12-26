@@ -3,6 +3,8 @@
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
 import { useState, useEffect, useRef, useMemo } from 'react'
 import { useAuth } from '../../components/AuthProvider'
+import { useConfirm } from '../../components/ui/confirm-dialog'
+import { useToast } from '../../components/ui/toast'
 import { supabase } from '../../lib/supabase'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../../components/ui/card'
 import { Button } from '../../components/ui/button'
@@ -96,6 +98,8 @@ function LoadGate({ state, groups, onRetry, children }: {
 function AdminDashboard() {
   const navigate = useNavigate()
   const { isAuthenticated, isLoading: authLoading, profile, signOut, session, user, permissionMatrix } = useAuth()
+  const toast = useToast()
+  const confirm = useConfirm()
   const can = usePermissionCheck()
   // Sent with every guarded server function call ('' fails the server guard).
   const accessToken = session?.access_token ?? ''
@@ -589,7 +593,7 @@ function AdminDashboard() {
       setShowCGDialog(false)
       await refreshData()
     } catch (error) {
-      alert(error instanceof Error ? error.message : 'Quest Circle not saved. Retry.')
+      toast.error(error instanceof Error ? error.message : 'Quest Circle not saved. Retry.')
     } finally {
       setIsSavingCG(false)
     }
@@ -603,7 +607,7 @@ function AdminDashboard() {
       setCGToDelete(null)
       await refreshData()
     } catch (error) {
-      alert(error instanceof Error ? error.message : 'Quest Circle not deleted. Retry.')
+      toast.error(error instanceof Error ? error.message : 'Quest Circle not deleted. Retry.')
     } finally {
       setIsSavingCG(false)
     }
@@ -651,7 +655,7 @@ function AdminDashboard() {
         const tempId = editingMin?.id || crypto.randomUUID()
         const { url, error: uploadError } = await uploadMinistryPhoto(tempId, minPhotoFile)
         if (uploadError) {
-          alert(`Photo upload failed: ${uploadError.message}`)
+          toast.error(`Photo upload failed: ${uploadError.message}`)
           setIsSavingMin(false)
           return
         }
@@ -677,7 +681,7 @@ function AdminDashboard() {
       setExistingMinPhotoUrl(null)
       await refreshData()
     } catch (error) {
-      alert(error instanceof Error ? error.message : 'Ministry not saved. Retry.')
+      toast.error(error instanceof Error ? error.message : 'Ministry not saved. Retry.')
     } finally {
       setIsSavingMin(false)
     }
@@ -691,7 +695,7 @@ function AdminDashboard() {
       setMinToDelete(null)
       await refreshData()
     } catch (error) {
-      alert(error instanceof Error ? error.message : 'Ministry not deleted. Retry.')
+      toast.error(error instanceof Error ? error.message : 'Ministry not deleted. Retry.')
     } finally {
       setIsSavingMin(false)
     }
@@ -710,7 +714,7 @@ function AdminDashboard() {
       setSatForm({ name: '' })
       await refreshData()
     } catch (error) {
-      alert(error instanceof Error ? error.message : 'Satellite not added. Retry.')
+      toast.error(error instanceof Error ? error.message : 'Satellite not added. Retry.')
     } finally {
       setIsSavingSat(false)
     }
@@ -724,7 +728,7 @@ function AdminDashboard() {
       setSatToDelete(null)
       await refreshData()
     } catch (error) {
-      alert(error instanceof Error ? error.message : 'Satellite not deleted. Retry.')
+      toast.error(error instanceof Error ? error.message : 'Satellite not deleted. Retry.')
     } finally {
       setIsSavingSat(false)
     }
@@ -794,7 +798,7 @@ function AdminDashboard() {
       const items = await getInventoryItems({ data: { accessToken, sortBy: 'name', sortOrder: 'asc' } })
       setInventoryItems(items)
     } catch (error) {
-      alert(error instanceof Error ? error.message : 'Item not saved. Retry.')
+      toast.error(error instanceof Error ? error.message : 'Item not saved. Retry.')
     } finally {
       setIsSavingInventory(false)
     }
@@ -808,7 +812,7 @@ function AdminDashboard() {
       const items = await getInventoryItems({ data: { accessToken, sortBy: 'name', sortOrder: 'asc' } })
       setInventoryItems(items)
     } catch (error) {
-      alert(error instanceof Error ? error.message : 'Item not deleted. Retry.')
+      toast.error(error instanceof Error ? error.message : 'Item not deleted. Retry.')
     }
   }
 
@@ -821,20 +825,26 @@ function AdminDashboard() {
       setInventoryCategories(cats)
       setNewCategoryName('')
     } catch (error) {
-      alert(error instanceof Error ? error.message : 'Category not added. Retry.')
+      toast.error(error instanceof Error ? error.message : 'Category not added. Retry.')
     } finally {
       setIsSavingCategory(false)
     }
   }
 
   const handleDeleteCategory = async (cat: InventoryCategory) => {
-    if (!confirm(`Delete category "${cat.name}". Permanent.`)) return
+    const ok = await confirm({
+      title: `Delete category "${cat.name}".`,
+      description: 'Permanent.',
+      confirmLabel: 'Delete',
+      destructive: true,
+    })
+    if (!ok) return
     try {
       await deleteInventoryCategory({ data: { accessToken, id: cat.id } })
       const cats = await getInventoryCategories({ data: { accessToken } })
       setInventoryCategories(cats)
     } catch (error) {
-      alert(error instanceof Error ? error.message : 'Category not deleted. Retry.')
+      toast.error(error instanceof Error ? error.message : 'Category not deleted. Retry.')
     }
   }
 

@@ -10,6 +10,7 @@ import { getAllCellGroups } from '../../../server/functions/cellGroups'
 import { MemberAttendanceSection } from '../../../components/MemberAttendanceSection'
 import { TeamBadge } from '../../../components/CellGroupCard'
 import { useAuth } from '../../../components/AuthProvider'
+import { useToast } from '../../../components/ui/toast'
 import { getPlaceholderAvatar, uploadMemberPhoto } from '../../../lib/storage'
 import {
   DISCIPLESHIP_JOURNEY_STAGES,
@@ -232,6 +233,7 @@ function LeaderChip({
 function MemberProfilePage() {
   const { memberId } = Route.useParams()
   const { session } = useAuth()
+  const toast = useToast()
   const accessToken = session?.access_token ?? ''
   const [member, setMember] = useState<any>(null)
   const [memberLoading, setMemberLoading] = useState(true)
@@ -363,13 +365,13 @@ function MemberProfilePage() {
     try {
       const { url, error } = await uploadMemberPhoto(member.id, file)
       if (error) {
-        alert(`Upload failed: ${error.message}`)
+        toast.error(`Upload failed: ${error.message}`)
         return
       }
       await updateMember({ data: { accessToken, id: member.id, updates: { photo_url: url } } })
       reloadMember()
     } catch (error) {
-      alert(error instanceof Error ? error.message : 'Photo upload failed. Retry.')
+      toast.error(error instanceof Error ? error.message : 'Photo upload failed. Retry.')
     } finally {
       setIsUploadingPhoto(false)
     }
