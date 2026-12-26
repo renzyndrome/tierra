@@ -94,8 +94,11 @@ function EditMemberForm({ memberId }: { memberId: string }) {
     }
   }
 
+  // Loads once per member. A token refresh changes accessToken; reloading on it
+  // would reset the form and wipe typed input.
+  const hasToken = accessToken !== ''
   useEffect(() => {
-    if (!accessToken) return
+    if (!hasToken) return
     const fetchData = async () => {
       try {
         const [memberData, sats, cgs, membersLite] = await Promise.all([
@@ -123,7 +126,7 @@ function EditMemberForm({ memberId }: { memberId: string }) {
     }
 
     fetchData()
-  }, [memberId, accessToken])
+  }, [memberId, hasToken])
 
   const handleSubmit = async (data: MemberInsert, newCellGroupId?: string | null) => {
     setIsSubmitting(true)

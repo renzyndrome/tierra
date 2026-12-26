@@ -1,7 +1,7 @@
 // Quest Laguna - Financial Management Page
 
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useAuth } from '../../components/AuthProvider'
 import {
   getFinancialOverview,
@@ -16,6 +16,9 @@ import type { TitheInsights } from '../../server/functions/finances'
 import { supabase } from '../../lib/supabase'
 import { useRefetchOnFocus } from '../../lib/useRefetchOnFocus'
 import { uploadReceipt } from '../../lib/storage'
+import { churchToday } from '../../lib/sessionSchedule'
+import { optionalTextFields } from '../../lib/transactionForm'
+import { fetchAllTransactions, transactionsToCsv } from '../../lib/financeExport'
 import type {
   FinancialOverview,
   FinancialTransactionWithRelations,
@@ -87,6 +90,13 @@ function FinancesPage() {
 
   // UI state
   const [isLoading, setIsLoading] = useState(true)
+  const [overviewFailed, setOverviewFailed] = useState(false)
+  const [listFailed, setListFailed] = useState(false)
+  const [isExporting, setIsExporting] = useState(false)
+  const [exportFailed, setExportFailed] = useState(false)
+  // Only the latest request may update the screen (fast filter changes).
+  const latestOverviewLoad = useRef(0)
+  const latestListLoad = useRef(0)
   const [activeTab, setActiveTab] = useState('overview')
   const [showFormDialog, setShowFormDialog] = useState(false)
   const [showDeleteDialog, setShowDeleteDialog] = useState(false)
@@ -120,7 +130,7 @@ function FinancesPage() {
 
   // Form state
   const [formType, setFormType] = useState<TransactionType>('income')
-  const [formDate, setFormDate] = useState(new Date().toISOString().split('T')[0])
+  const [formDate, setFormDate] = useState(churchToday())
   const [formCategory, setFormCategory] = useState('')
   const [formAmount, setFormAmount] = useState('')
   const [formSatelliteId, setFormSatelliteId] = useState('')
@@ -175,6 +185,7 @@ function FinancesPage() {
   // Fetch overview + chart data + insights
   const fetchOverviewData = useCallback(async () => {
     if (!accessToken) return
+    const id = ++latestOverviewLoad.current
     try {
       const [overviewRes, chartRes, insightsRes] = await Promise.all([
         getFinancialOverview({
@@ -199,50 +210,75 @@ function FinancesPage() {
           },
         }),
       ])
+      if (id !== latestOverviewLoad.current) return
       setOverview(overviewRes)
       setChartData(chartRes)
       setInsights(insightsRes)
+      setOverviewFailed(false)
     } catch (error) {
       console.error('Error fetching overview:', error)
+      if (id === latestOverviewLoad.current) setOverviewFailed(true)
+    } finally {
+      if (id === latestOverviewLoad.current) setIsLoading(false)
     }
   }, [accessToken, filterSatelliteId, filterStartDate, filterEndDate])
+
+  // Applied filters, shared by the list and the CSV export
+  const listFilters = useMemo(() => {
+    const minAmt = filterMinAmount ? parseFloat(filterMinAmount) : undefined
+    const maxAmt = filterMaxAmount ? parseFloat(filterMaxAmount) : undefined
+    return {
+      search: filterSearch || undefined,
+      satelliteId: filterSatelliteId || undefined,
+      transactionType: (filterType as TransactionType) || undefined,
+      category: filterCategory || undefined,
+      startDate: filterStartDate || undefined,
+      endDate: filterEndDate || undefined,
+      memberId: filterMemberId || undefined,
+      minAmount: minAmt && minAmt > 0 ? minAmt : undefined,
+      maxAmount: maxAmt && maxAmt > 0 ? maxAmt : undefined,
+      hasReceipt: filterHasReceipt === 'yes' ? true : filterHasReceipt === 'no' ? false : undefined,
+      sortBy: txSortBy,
+      sortOrder: txSortOrder,
+    }
+  }, [filterSatelliteId, filterType, filterCategory, filterSearch, filterStartDate, filterEndDate, filterMemberId, filterMinAmount, filterMaxAmount, filterHasReceipt, txSortBy, txSortOrder])
 
   // Fetch transactions list
   const fetchTransactions = useCallback(async () => {
     if (!accessToken) return
+    const id = ++latestListLoad.current
     try {
-      const minAmt = filterMinAmount ? parseFloat(filterMinAmount) : undefined
-      const maxAmt = filterMaxAmount ? parseFloat(filterMaxAmount) : undefined
       const res = await getFinancialTransactions({
-        data: {
-          accessToken,
-          search: filterSearch || undefined,
-          satelliteId: filterSatelliteId || undefined,
-          transactionType: (filterType as TransactionType) || undefined,
-          category: filterCategory || undefined,
-          startDate: filterStartDate || undefined,
-          endDate: filterEndDate || undefined,
-          memberId: filterMemberId || undefined,
-          minAmount: minAmt && minAmt > 0 ? minAmt : undefined,
-          maxAmount: maxAmt && maxAmt > 0 ? maxAmt : undefined,
-          hasReceipt: filterHasReceipt === 'yes' ? true : filterHasReceipt === 'no' ? false : undefined,
-          page: currentPage,
-          limit: 20,
-          sortBy: txSortBy,
-          sortOrder: txSortOrder,
-        },
+        data: { accessToken, ...listFilters, page: currentPage, limit: 20 },
       })
+      if (id !== latestListLoad.current) return
       setTransactions(res)
+      setListFailed(false)
     } catch (error) {
       console.error('Error fetching transactions:', error)
+      if (id === latestListLoad.current) setListFailed(true)
     }
-  }, [accessToken, filterSatelliteId, filterType, filterCategory, filterSearch, filterStartDate, filterEndDate, filterMemberId, filterMinAmount, filterMaxAmount, filterHasReceipt, txSortBy, txSortOrder, currentPage])
+  }, [accessToken, listFilters, currentPage])
+
+  const retryOverview = () => {
+    setOverviewFailed(false)
+    setIsLoading(true)
+    fetchOverviewData()
+  }
+
+  const retryTransactions = () => {
+    setListFailed(false)
+    setTransactions(null)
+    // A page past the end also fails, so retry from the first page.
+    if (currentPage === 1) fetchTransactions()
+    else setCurrentPage(1)
+  }
 
   // Fetch overview when overview-relevant filters change (satellite, date range)
   useEffect(() => {
     if (!isAuthenticated) return
     setIsLoading(true)
-    fetchOverviewData().finally(() => setIsLoading(false))
+    fetchOverviewData()
   }, [isAuthenticated, fetchOverviewData])
 
   // Fetch transactions when any filter changes (search, type, category, page, etc.)
@@ -267,7 +303,7 @@ function FinancesPage() {
   // Reset form
   const resetForm = () => {
     setFormType('income')
-    setFormDate(new Date().toISOString().split('T')[0])
+    setFormDate(churchToday())
     setFormCategory('')
     setFormAmount('')
     setFormSatelliteId(getDefaultSatelliteId())
@@ -340,10 +376,12 @@ function FinancesPage() {
         amount,
         satellite_id: formSatelliteId,
         member_id: (formType === 'income' && formMemberId) ? formMemberId : null,
-        description: formDescription.trim() || undefined,
-        reference_number: formReferenceNumber.trim() || undefined,
-        receipt_url: receiptUrl || undefined,
-        notes: formNotes.trim() || undefined,
+        ...optionalTextFields({
+          description: formDescription,
+          referenceNumber: formReferenceNumber,
+          notes: formNotes,
+          receiptUrl,
+        }),
       }
 
       if (!accessToken) throw new Error('Your session has expired. Please sign in again.')
@@ -385,32 +423,27 @@ function FinancesPage() {
     }
   }
 
-  // CSV Export
-  const handleExportCSV = () => {
-    if (!transactions?.data.length) return
-
-    const headers = ['Date', 'Type', 'Category', 'Amount', 'Description', 'Satellite', 'Member', 'Reference', 'Receipt', 'Notes']
-    const rows = transactions.data.map((tx) => [
-      tx.transaction_date,
-      tx.transaction_type,
-      tx.category,
-      tx.amount,
-      tx.description || '',
-      tx.satellite?.name || '',
-      tx.member?.name || '',
-      tx.reference_number || '',
-      tx.receipt_url || '',
-      tx.notes || '',
-    ])
-
-    const csvContent = [headers, ...rows].map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(',')).join('\n')
-
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' })
-    const link = document.createElement('a')
-    link.href = URL.createObjectURL(blob)
-    link.download = `finances_${new Date().toISOString().split('T')[0]}.csv`
-    link.click()
-    URL.revokeObjectURL(link.href)
+  // CSV Export: every row matching the current filters
+  const handleExportCSV = async () => {
+    if (!accessToken || isExporting) return
+    setIsExporting(true)
+    setExportFailed(false)
+    try {
+      const rows = await fetchAllTransactions((page) =>
+        getFinancialTransactions({ data: { accessToken, ...listFilters, page, limit: 100 } }),
+      )
+      const blob = new Blob([transactionsToCsv(rows)], { type: 'text/csv;charset=utf-8;' })
+      const link = document.createElement('a')
+      link.href = URL.createObjectURL(blob)
+      link.download = `finances_${churchToday()}.csv`
+      link.click()
+      URL.revokeObjectURL(link.href)
+    } catch (error) {
+      console.error('Error exporting transactions:', error)
+      setExportFailed(true)
+    } finally {
+      setIsExporting(false)
+    }
   }
 
   // Auth loading
@@ -471,14 +504,18 @@ function FinancesPage() {
               <Button onClick={() => openNewTransaction('expense')} className="bg-red-600 hover:bg-red-700">
                 + Record Expense
               </Button>
-              <Button variant="outline" onClick={handleExportCSV} disabled={!transactions?.data.length}>
-                Export CSV
+              <Button variant="outline" onClick={handleExportCSV} disabled={isExporting || listFailed || !transactions?.data.length}>
+                {isExporting ? 'Exporting...' : 'Export CSV'}
               </Button>
               <Link to="/finances/report-requests">
                 <Button variant="outline">Report Requests</Button>
               </Link>
             </div>
           </div>
+
+          {exportFailed && (
+            <p role="alert" className="text-sm text-red-600 mt-2">Export failed. Retry.</p>
+          )}
 
           {/* Filters */}
           <div className="flex flex-wrap gap-3 mt-4">
@@ -591,32 +628,36 @@ function FinancesPage() {
         ) : (
           <>
             {/* Summary Cards */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
-              <Card>
-                <CardContent className="p-4">
-                  <p className="text-sm text-gray-500">Current Balance</p>
-                  <p className={`text-2xl font-bold ${(overview?.currentBalance ?? 0) >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>
-                    {formatCurrency(overview?.currentBalance ?? 0)}
-                  </p>
-                </CardContent>
-              </Card>
-              <Card>
-                <CardContent className="p-4">
-                  <p className="text-sm text-gray-500">Total Income</p>
-                  <p className="text-2xl font-bold text-emerald-600">
-                    {formatCurrency(overview?.totalIncome ?? 0)}
-                  </p>
-                </CardContent>
-              </Card>
-              <Card>
-                <CardContent className="p-4">
-                  <p className="text-sm text-gray-500">Total Expenses</p>
-                  <p className="text-2xl font-bold text-red-600">
-                    {formatCurrency(overview?.totalExpenses ?? 0)}
-                  </p>
-                </CardContent>
-              </Card>
-            </div>
+            {overviewFailed ? (
+              <LoadError message="Totals failed to load. Retry." onRetry={retryOverview} />
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
+                <Card>
+                  <CardContent className="p-4">
+                    <p className="text-sm text-gray-500">Current Balance</p>
+                    <p className={`text-2xl font-bold ${(overview?.currentBalance ?? 0) >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>
+                      {formatCurrency(overview?.currentBalance ?? 0)}
+                    </p>
+                  </CardContent>
+                </Card>
+                <Card>
+                  <CardContent className="p-4">
+                    <p className="text-sm text-gray-500">Total Income</p>
+                    <p className="text-2xl font-bold text-emerald-600">
+                      {formatCurrency(overview?.totalIncome ?? 0)}
+                    </p>
+                  </CardContent>
+                </Card>
+                <Card>
+                  <CardContent className="p-4">
+                    <p className="text-sm text-gray-500">Total Expenses</p>
+                    <p className="text-2xl font-bold text-red-600">
+                      {formatCurrency(overview?.totalExpenses ?? 0)}
+                    </p>
+                  </CardContent>
+                </Card>
+              </div>
+            )}
 
             {/* Tabs */}
             <Tabs value={activeTab} onValueChange={setActiveTab}>
@@ -630,7 +671,7 @@ function FinancesPage() {
               </TabsList>
 
               {/* OVERVIEW TAB */}
-              <TabsContent value="overview" className="space-y-6 mt-4">
+              <TabsContent value="overview" className={overviewFailed ? 'hidden' : 'space-y-6 mt-4'}>
                 {/* Month-over-Month Insights */}
                 {insights && (
                   <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
@@ -1290,12 +1331,22 @@ function FinancesPage() {
                       <CardHeader className="pb-3">
                         <div className="flex items-center justify-between">
                           <CardTitle className="text-base">
-                            {transactions?.pagination.total ?? 0} Transaction{(transactions?.pagination.total ?? 0) !== 1 ? 's' : ''}
+                            {listFailed || !transactions
+                              ? 'Transactions'
+                              : `${transactions.pagination.total} Transaction${transactions.pagination.total !== 1 ? 's' : ''}`}
                           </CardTitle>
                         </div>
                       </CardHeader>
                       <CardContent className="p-0">
-                        {transactions?.data.length ? (
+                        {listFailed ? (
+                          <div className="px-6 pb-6">
+                            <LoadError message="Transactions failed to load. Retry." onRetry={retryTransactions} />
+                          </div>
+                        ) : !transactions ? (
+                          <div className="flex justify-center py-16">
+                            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-[#8B1538]" />
+                          </div>
+                        ) : transactions.data.length ? (
                           <>
                             <div className="overflow-x-auto">
                               <Table>
@@ -1772,6 +1823,17 @@ function FinancesPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+    </div>
+  )
+}
+
+function LoadError({ message, onRetry }: { message: string; onRetry: () => void }) {
+  return (
+    <div role="alert" className="flex flex-col items-center gap-3 rounded-lg border border-red-200 bg-red-50 p-6 mb-6 text-center">
+      <p className="text-sm font-medium text-red-700">{message}</p>
+      <Button variant="outline" size="sm" onClick={onRetry}>
+        Retry
+      </Button>
     </div>
   )
 }

@@ -395,6 +395,32 @@ export const getAllMembersLite = createServerFn({ method: 'GET' })
   })
 
 // ============================================
+// GET ARCHIVED MEMBERS
+// ============================================
+
+// The members RLS hides archived rows from the browser client, so the
+// Archived view of the Members tab reads them here.
+export const getArchivedMembers = createServerFn({ method: 'GET' })
+  .inputValidator((data: { accessToken: string }) => z.object({ accessToken: z.string() }).parse(data))
+  .handler(async ({ data }): Promise<Member[]> => {
+    await requirePermission(data.accessToken, 'members.read')
+    const supabase = createServerAdminClient()
+
+    const { data: members, error } = await supabase
+      .from('members')
+      .select('*')
+      .eq('is_archived', true)
+      .order('name')
+
+    if (error) {
+      console.error('Error fetching archived members:', error)
+      throw new Error('Failed to fetch archived members')
+    }
+
+    return (members || []) as Member[]
+  })
+
+// ============================================
 // SEARCH MEMBERS (simple text search)
 // ============================================
 

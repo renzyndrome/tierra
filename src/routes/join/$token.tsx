@@ -26,6 +26,7 @@ function JoinPage() {
 
   const [loading, setLoading] = useState(true)
   const [info, setInfo] = useState<GroupInfo | null>(null)
+  const [loadFailed, setLoadFailed] = useState(false)
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [phone, setPhone] = useState('')
@@ -36,10 +37,12 @@ function JoinPage() {
 
   const loadGroup = useCallback(async () => {
     setLoading(true)
+    setLoadFailed(false)
     try {
       setInfo(await getSignupGroup({ data: { token } }))
     } catch {
       setInfo(null)
+      setLoadFailed(true)
     } finally {
       setLoading(false)
     }
@@ -95,6 +98,19 @@ function JoinPage() {
             <div className="p-10 text-center">
               <div className="w-10 h-10 border-4 border-[#8B1538] border-t-transparent rounded-full animate-spin mx-auto mb-4" />
               <p className="text-gray-500">Loading…</p>
+            </div>
+          ) : loadFailed ? (
+            <div className="pb-8">
+              <StateMessage title="Sign-up page failed to load" message="Check the connection, then retry." />
+              <div className="text-center">
+                <button
+                  type="button"
+                  onClick={loadGroup}
+                  className="px-8 py-3 bg-[#8B1538] hover:bg-[#6B0F2B] text-white rounded-xl font-semibold"
+                >
+                  Retry
+                </button>
+              </div>
             </div>
           ) : !info ? (
             <StateMessage

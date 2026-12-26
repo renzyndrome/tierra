@@ -44,6 +44,7 @@ import { jevMatchProbabilities } from './_jevMatch'
 import { walkInStage } from '../../lib/firstTimer'
 import { fetchAllPages } from '../../lib/fetchAllPages'
 import { learnedNameMember, learnedNameIsUnambiguous } from '../../lib/attendanceReport'
+import { hasTypedNameRow, repeatWindowStart, toGuestCheckInResult, type TypedCheckIn } from '../../lib/checkin'
 import {
   MATCH_SIMILARITY_THRESHOLD,
   WALK_IN_SIMILAR_THRESHOLD,
@@ -147,6 +148,33 @@ async function learnedMemberIdForName(
     return null
   }
   return learnedNameMember(rawName, rows)
+}
+
+// True when this session already has a recent check-in, not ignored, with the
+// same typed name, phone, email and inviter. False on a read error, so the
+// check-in is still recorded.
+async function hasRepeatCheckIn(
+  admin: ReturnType<typeof createServerAdminClient>,
+  sessionId: string,
+  typed: TypedCheckIn,
+): Promise<boolean> {
+  const since = repeatWindowStart()
+  const { rows, error } = await fetchAllPages<TypedCheckIn>((from, to) =>
+    admin
+      .from('attendance_records')
+      .select('raw_name, raw_phone, raw_email, invited_by')
+      .eq('session_id', sessionId)
+      .neq('match_status', 'ignored')
+      .not('raw_name', 'is', null)
+      .gte('checked_in_at', since)
+      .order('id')
+      .range(from, to) as unknown as PromiseLike<{ data: TypedCheckIn[] | null; error: unknown }>,
+  )
+  if (error) {
+    console.error('Error checking for a repeat check-in:', error)
+    return false
+  }
+  return hasTypedNameRow(rows, typed)
 }
 
 // Attach satellite names so staff can tell apart members who share a name.
@@ -596,7 +624,13 @@ export const getCheckinSession = createServerFn({ method: 'GET' })
         )
         .eq('qr_token', data.qrToken)
         .single()
-      if (error || !session) return null
+      // PGRST116: no session has this token. Any other error is a failed load,
+      // which must not look like an invalid link.
+      if (error && error.code !== 'PGRST116') {
+        console.error('Error loading check-in session:', error)
+        throw new Error('Check-in page failed to load. Retry.')
+      }
+      if (!session) return null
 
       const svc = session.service_type as { name: string } | null
       const sat = session.satellite as { name: string } | null
@@ -688,7 +722,11 @@ export const publicCheckIn = createServerFn({ method: 'POST' })
       .select('*')
       .eq('qr_token', data.qrToken)
       .single()
-    if (sErr || !session) throw new Error('This check-in link is invalid.')
+    if (sErr && sErr.code !== 'PGRST116') {
+      console.error('Error loading check-in session:', sErr)
+      throw new Error('Check-in failed. Retry.')
+    }
+    if (!session) throw new Error('This check-in link is invalid.')
     // Closed, or still open but past its date (a stale QR code).
     if (!acceptsQrCheckin({ is_open: session.is_open as boolean, session_date: session.session_date as string })) {
       throw new Error('Check-in for this service is closed.')
@@ -723,14 +761,15 @@ export const publicCheckIn = createServerFn({ method: 'POST' })
     }
 
     if (selfMemberId) {
-      return withWord(await linkCheckIn(admin, {
+      const own = await linkCheckIn(admin, {
         sessionId,
         memberId: selfMemberId,
         method: 'qr_self',
         matchStatus: 'auto_matched',
         rawName: null,
         rawPhone: null,
-      }))
+      })
+      return withWord({ ...own, recordId: '' })
     }
 
     // Guest flow requires a typed name.
@@ -768,12 +807,34 @@ export const publicCheckIn = createServerFn({ method: 'POST' })
         rawPhone,
         rawEmail,
         invitedBy,
-        // A learned informal name never reveals the name on the member record.
-        displayName: nameMatched ? matched.name : rawName,
+        // Skips the member-record name lookup: a guest only sees the typed name.
+        displayName: rawName,
       })
       // A learned name whose member is already checked in may be another
       // person: keep this check-in for the review queue instead of dropping it.
-      if (nameMatched || linked.status !== 'already_checked_in') return withWord(linked)
+      if (nameMatched || linked.status !== 'already_checked_in') {
+        return withWord(toGuestCheckInResult(linked, rawName))
+      }
+    }
+
+    // The same details again within minutes (a double tap): no second row.
+    // An email conflict or a learned name always goes to the review queue.
+    const repeat =
+      !emailConflict &&
+      !learned &&
+      (await hasRepeatCheckIn(admin, sessionId, {
+        raw_name: rawName,
+        raw_phone: rawPhone,
+        raw_email: rawEmail,
+        invited_by: invitedBy,
+      }))
+    if (repeat) {
+      return withWord(
+        toGuestCheckInResult(
+          { status: 'already_checked_in', matched: false, displayName: rawName, recordId: '' },
+          rawName,
+        ),
+      )
     }
 
     // No confident match -> pending for the admin queue.
@@ -795,12 +856,12 @@ export const publicCheckIn = createServerFn({ method: 'POST' })
       console.error('Error recording pending check-in:', error)
       throw new Error('Could not record your check-in. Please try again.')
     }
-    return withWord({
-      status: 'checked_in',
-      matched: false,
-      displayName: rawName,
-      recordId: record.id as string,
-    })
+    return withWord(
+      toGuestCheckInResult(
+        { status: 'checked_in', matched: false, displayName: rawName, recordId: record.id as string },
+        rawName,
+      ),
+    )
   })
 
 // Insert a member-linked check-in, tolerating the "already checked in" unique
