@@ -9,6 +9,9 @@ import type { Member, Satellite, CellGroupWithRelations, MinistryWithRelations, 
 import { STAGE_LABELS } from '../../lib/constants'
 import { AttendanceHistory } from '../../components/AttendanceHistory'
 import { TeamBadge } from '../../components/CellGroupCard'
+import { useAuth } from '../../components/AuthProvider'
+import { usePermissionCheck } from '../../lib/useLivePermission'
+import { canOpenAdminArea, canOpenRecordPage } from '../../lib/landing'
 import { getMyAttendance } from '../../server/functions/attendance'
 import { getMyClaimStatus, getMyLedGroups } from '../../server/functions/memberClaims'
 import type { MyClaimStatus } from '../../lib/types'
@@ -19,6 +22,11 @@ export const Route = createFileRoute('/profile/')({
 
 function ProfilePage() {
   const navigate = useNavigate()
+  const role = useAuth().profile?.role
+  const can = usePermissionCheck()
+  const showDirectory = canOpenAdminArea(role)
+  const canOpenCircles = canOpenRecordPage(role, can('cell_groups.read'))
+  const canOpenMinistries = canOpenRecordPage(role, can('ministries.read'))
   const [member, setMember] = useState<Member | null>(null)
   const [satellite, setSatellite] = useState<Satellite | null>(null)
   const [cellGroups, setCellGroups] = useState<CellGroupWithRelations[]>([])
@@ -170,13 +178,17 @@ function ProfilePage() {
       <header className="bg-gradient-to-r from-[#8B1538] to-[#B91C3C] text-white">
         <div className="max-w-4xl mx-auto px-4 py-5 sm:py-8">
           <div className="flex items-center justify-between mb-5 sm:mb-6">
-            <Link to="/directory" className="text-white/70 hover:text-white flex items-center gap-1.5 text-sm sm:text-base">
-              <svg className="w-4 h-4 sm:w-5 sm:h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
-              </svg>
-              <span className="hidden sm:inline">Back to Directory</span>
-              <span className="sm:hidden">Back</span>
-            </Link>
+            {showDirectory ? (
+              <Link to="/directory" className="text-white/70 hover:text-white flex items-center gap-1.5 text-sm sm:text-base">
+                <svg className="w-4 h-4 sm:w-5 sm:h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
+                </svg>
+                <span className="hidden sm:inline">Back to Directory</span>
+                <span className="sm:hidden">Back</span>
+              </Link>
+            ) : (
+              <span />
+            )}
             <div className="flex gap-1.5 sm:gap-2">
               {leadsCircle && (
                 <Link
@@ -280,33 +292,46 @@ function ProfilePage() {
                 {cellGroups.length === 0 ? (
                   <div className="text-center py-6">
                     <p className="text-gray-500 mb-3">You're not part of any Quest Circle yet.</p>
-                    <Link
-                      to="/directory/cell-groups"
-                      className="text-[#8B1538] hover:underline"
-                    >
-                      Browse Quest Circles
-                    </Link>
+                    {showDirectory && (
+                      <Link
+                        to="/directory/cell-groups"
+                        className="text-[#8B1538] hover:underline"
+                      >
+                        Browse Quest Circles
+                      </Link>
+                    )}
                   </div>
                 ) : (
                   <div className="space-y-3">
-                    {cellGroups.map((cg) => (
-                      <Link
-                        key={cg.id}
-                        to="/directory/cell-groups/$groupId"
-                        params={{ groupId: cg.id }}
-                        className="block p-4 border border-gray-200 rounded-lg hover:border-[#8B1538] transition-colors"
-                      >
-                        <p className="font-medium text-gray-900">
-                          {cg.name}
-                          {cg.is_team === true && <TeamBadge className="ml-2 align-middle" />}
-                        </p>
-                        {cg.meeting_day && cg.meeting_time && (
-                          <p className="text-sm text-gray-500">
-                            {cg.meeting_day}s at {cg.meeting_time}
+                    {cellGroups.map((cg) => {
+                      const card = (
+                        <>
+                          <p className="font-medium text-gray-900">
+                            {cg.name}
+                            {cg.is_team === true && <TeamBadge className="ml-2 align-middle" />}
                           </p>
-                        )}
-                      </Link>
-                    ))}
+                          {cg.meeting_day && cg.meeting_time && (
+                            <p className="text-sm text-gray-500">
+                              {cg.meeting_day}s at {cg.meeting_time}
+                            </p>
+                          )}
+                        </>
+                      )
+                      return canOpenCircles ? (
+                        <Link
+                          key={cg.id}
+                          to="/admin/cell-groups/$groupId"
+                          params={{ groupId: cg.id }}
+                          className="block p-4 border border-gray-200 rounded-lg hover:border-[#8B1538] transition-colors"
+                        >
+                          {card}
+                        </Link>
+                      ) : (
+                        <div key={cg.id} className="p-4 border border-gray-200 rounded-lg">
+                          {card}
+                        </div>
+                      )
+                    })}
                   </div>
                 )}
               </div>
@@ -317,28 +342,41 @@ function ProfilePage() {
                 {ministries.length === 0 ? (
                   <div className="text-center py-6">
                     <p className="text-gray-500 mb-3">You're not serving in any ministry yet.</p>
-                    <Link
-                      to="/directory/ministries"
-                      className="text-[#8B1538] hover:underline"
-                    >
-                      Browse Ministries
-                    </Link>
+                    {showDirectory && (
+                      <Link
+                        to="/directory/ministries"
+                        className="text-[#8B1538] hover:underline"
+                      >
+                        Browse Ministries
+                      </Link>
+                    )}
                   </div>
                 ) : (
                   <div className="space-y-3">
-                    {ministries.map((min) => (
-                      <Link
-                        key={min.id}
-                        to="/directory/ministries/$ministryId"
-                        params={{ ministryId: min.id }}
-                        className="block p-4 border border-gray-200 rounded-lg hover:border-[#8B1538] transition-colors"
-                      >
-                        <p className="font-medium text-gray-900">{min.name}</p>
-                        {min.department && (
-                          <p className="text-sm text-gray-500">{min.department}</p>
-                        )}
-                      </Link>
-                    ))}
+                    {ministries.map((min) => {
+                      const card = (
+                        <>
+                          <p className="font-medium text-gray-900">{min.name}</p>
+                          {min.department && (
+                            <p className="text-sm text-gray-500">{min.department}</p>
+                          )}
+                        </>
+                      )
+                      return canOpenMinistries ? (
+                        <Link
+                          key={min.id}
+                          to="/admin/ministries/$ministryId"
+                          params={{ ministryId: min.id }}
+                          className="block p-4 border border-gray-200 rounded-lg hover:border-[#8B1538] transition-colors"
+                        >
+                          {card}
+                        </Link>
+                      ) : (
+                        <div key={min.id} className="p-4 border border-gray-200 rounded-lg">
+                          {card}
+                        </div>
+                      )
+                    })}
                   </div>
                 )}
               </div>
@@ -466,12 +504,14 @@ function ProfilePage() {
                 </>
               )}
             </p>
-            <Link
-              to="/directory"
-              className="inline-block px-6 py-3 bg-[#8B1538] text-white rounded-lg hover:bg-[#6D1029] transition-colors"
-            >
-              Browse Directory
-            </Link>
+            {showDirectory && (
+              <Link
+                to="/directory"
+                className="inline-block px-6 py-3 bg-[#8B1538] text-white rounded-lg hover:bg-[#6D1029] transition-colors"
+              >
+                Browse Directory
+              </Link>
+            )}
           </div>
         )}
       </div>

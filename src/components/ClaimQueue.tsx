@@ -264,7 +264,8 @@ function CandidateRow({
           {candidate.email && <span className="break-all">{candidate.email}</span>}
           {candidate.phone && <span>{candidate.phone}</span>}
           {candidate.satellite_name && <span>{candidate.satellite_name}</span>}
-          {candidate.giving_total > 0 && (
+          {/* Absent without finance access. */}
+          {(candidate.giving_total ?? 0) > 0 && (
             <span className="text-emerald-700">Giving on record: {formatPeso(candidate.giving_total)}</span>
           )}
         </div>

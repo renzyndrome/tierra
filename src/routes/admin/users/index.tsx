@@ -672,7 +672,7 @@ function UsersPage() {
                       <p className="text-xs text-gray-500 truncate">
                         {m.email || 'No email'}
                         {m.satellite_name ? ` · ${m.satellite_name}` : ''}
-                        {m.giving_total > 0 ? ` · ${formatCurrency(m.giving_total)} given` : ''}
+                        {(m.giving_total ?? 0) > 0 ? ` · ${formatCurrency(m.giving_total ?? 0)} given` : ''}
                       </p>
                       {m.already_linked && !isCurrent && (
                         <p className="text-[11px] text-red-500 mt-0.5">Already linked to another account</p>

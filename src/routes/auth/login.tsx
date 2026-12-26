@@ -3,6 +3,7 @@
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { useState, useEffect } from 'react'
 import { useAuth } from '../../components/AuthProvider'
+import { landingPath } from '../../lib/landing'
 
 export const Route = createFileRoute('/auth/login')({
   component: LoginPage,
@@ -10,7 +11,7 @@ export const Route = createFileRoute('/auth/login')({
 
 function LoginPage() {
   const navigate = useNavigate()
-  const { signIn, signInWithMagicLink, isAuthenticated, isLoading } = useAuth()
+  const { signIn, signInWithMagicLink, isAuthenticated, isLoading, profile } = useAuth()
 
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -22,11 +23,11 @@ function LoginPage() {
   // Redirect if already authenticated
   useEffect(() => {
     if (!isLoading && isAuthenticated) {
-      const redirectPath = sessionStorage.getItem('quest_redirect_after_login') || '/admin'
+      const redirectPath = landingPath(profile?.role, sessionStorage.getItem('quest_redirect_after_login'))
       sessionStorage.removeItem('quest_redirect_after_login')
       navigate({ to: redirectPath })
     }
-  }, [isAuthenticated, isLoading, navigate])
+  }, [isAuthenticated, isLoading, profile?.role, navigate])
 
   const handlePasswordLogin = async (e: React.FormEvent) => {
     e.preventDefault()

@@ -1,13 +1,24 @@
 // Quest Laguna Directory - Member Server Functions
 //
-// Every function takes the caller's accessToken. Reads need a signed-in user
-// (the same exposure as the members RLS); writes need members.write and
-// permanent deletes members.delete. A member may change their own photo.
+// Every function takes the caller's accessToken. Full member rows go only to
+// members.read and to the record's owner; other linked accounts get a limited
+// view and unlinked accounts nothing (src/lib/memberView.ts). Writes need
+// members.write and permanent deletes members.delete. A member may change
+// their own photo.
 
 import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
 import { createServerAdminClient } from '../../lib/supabase'
-import { getCaller, getCallerMemberId, requirePermission } from './_authGuard'
+import {
+  callerHasPermission,
+  getCaller,
+  getCallerMemberId,
+  getPermissionMatrix,
+  requirePermission,
+  type CallerContext,
+} from './_authGuard'
+import { permissionMatches, permissionsForRole } from '../../lib/auth'
+import { canSeeFullMember, hasNoMemberAccess, toMemberView, toMemberViews, type MemberAccess } from '../../lib/memberView'
 import { pickProvided } from '../../lib/pickProvided'
 import { agapayEnrollFlag, savedStageChange, savedWithDiscipler, type AgapayEnrollFlag } from '../../lib/agapay'
 import { enrollInAgapayIfEligible, recordAgapayStageChange, type AgapayEnrollResult } from '../agapayEnroll'
@@ -68,6 +79,32 @@ const memberUpdateSchema = memberInsertSchema.partial()
 const SELF_EDITABLE_FIELDS = new Set(['photo_url'])
 
 // ============================================
+// CALLER ACCESS
+// ============================================
+
+/** A failed permission read throws: an edit form is never fed a partial row. */
+async function memberAccess(
+  supabase: ReturnType<typeof createServerAdminClient>,
+  caller: CallerContext,
+): Promise<MemberAccess> {
+  const canReadAll =
+    caller.role === 'admin' ||
+    permissionMatches(permissionsForRole(caller.role, await getPermissionMatrix(supabase)), 'members.read')
+  return { canReadAll, ownMemberId: canReadAll ? null : await getCallerMemberId(supabase, caller.userId) }
+}
+
+/** The saved row as the writer may see it. Never fails a completed write. */
+async function savedMemberView(
+  supabase: ReturnType<typeof createServerAdminClient>,
+  caller: CallerContext,
+  member: Member,
+): Promise<Member> {
+  const canReadAll = await callerHasPermission(caller, 'members.read')
+  const ownMemberId = canReadAll ? null : await getCallerMemberId(supabase, caller.userId)
+  return toMemberView(member, { canReadAll, ownMemberId }) ?? ({ id: member.id } as Member)
+}
+
+// ============================================
 // GET MEMBER WITH RELATIONS
 // ============================================
 
@@ -76,8 +113,10 @@ export const getMemberWithRelations = createServerFn({ method: 'POST' })
     z.object({ accessToken: z.string(), id: z.string().uuid() }).parse(data)
   )
   .handler(async ({ data }) => {
-    await getCaller(data.accessToken)
+    const caller = await getCaller(data.accessToken)
     const supabase = createServerAdminClient()
+    const access = await memberAccess(supabase, caller)
+    if (hasNoMemberAccess(access)) return null
 
     const { data: member, error } = await supabase
       .from('members')
@@ -119,6 +158,9 @@ export const getMemberWithRelations = createServerFn({ method: 'POST' })
     // Best-effort: a failed lookup shows no discipler instead of failing the page.
     // Typed as Member; the embedded relations above ride along untyped.
     const row = member as unknown as Member
+    if (!canSeeFullMember(access, row.id)) {
+      return { ...(toMemberView(row, access) as Member), discipler: null }
+    }
     const discipler = row.discipler_id ? await getMemberChip(supabase, row.discipler_id) : null
 
     return { ...row, discipler }
@@ -182,7 +224,7 @@ export const createMember = createServerFn({ method: 'POST' })
       enroll = await enrollInAgapayIfEligible(supabase, (member as Member).id, caller.userId, 'directory')
     }
 
-    return { ...(member as Member), ...agapayEnrollFlag(enroll) }
+    return { ...(await savedMemberView(supabase, caller, member as Member)), ...agapayEnrollFlag(enroll) }
   })
 
 // ============================================
@@ -218,7 +260,11 @@ export const updateMember = createServerFn({ method: 'POST' })
     const selfEdit =
       Object.keys(data.updates).every((k) => SELF_EDITABLE_FIELDS.has(k)) &&
       (await getCallerMemberId(supabase, caller.userId)) === data.id
-    if (!selfEdit) await requirePermission(data.accessToken, 'members.write')
+    if (!selfEdit) {
+      await requirePermission(data.accessToken, 'members.write')
+      // An edit form loaded from the limited view is blank: a save would erase data.
+      await requirePermission(data.accessToken, 'members.read')
+    }
     const updates = withNamePartsReview(data.updates, caller.userId)
 
     // The stage before the save, to record a stage change on the member's
@@ -268,7 +314,7 @@ export const updateMember = createServerFn({ method: 'POST' })
       enroll = await enrollInAgapayIfEligible(supabase, data.id, caller.userId, 'directory')
     }
 
-    return { ...(member as Member), ...agapayEnrollFlag(enroll) }
+    return { ...(await savedMemberView(supabase, caller, member as Member)), ...agapayEnrollFlag(enroll) }
   })
 
 // ============================================
@@ -378,8 +424,9 @@ export const deleteMember = createServerFn({ method: 'POST' })
 export const getAllMembersLite = createServerFn({ method: 'POST' })
   .inputValidator((data: { accessToken: string }) => z.object({ accessToken: z.string() }).parse(data))
   .handler(async ({ data }): Promise<{ id: string; name: string }[]> => {
-    await getCaller(data.accessToken)
+    const caller = await getCaller(data.accessToken)
     const supabase = createServerAdminClient()
+    if (hasNoMemberAccess(await memberAccess(supabase, caller))) return []
 
     const { data: members, error } = await supabase
       .from('members')
@@ -404,7 +451,10 @@ export const getAllMembersLite = createServerFn({ method: 'POST' })
 export const getArchivedMembers = createServerFn({ method: 'POST' })
   .inputValidator((data: { accessToken: string }) => z.object({ accessToken: z.string() }).parse(data))
   .handler(async ({ data }): Promise<Member[]> => {
-    await requirePermission(data.accessToken, 'members.read')
+    // Archive and restore need members.write. A read-only role gets an empty
+    // list, so the Members tab loads without an error.
+    const caller = await requirePermission(data.accessToken, 'members.read')
+    if (!(await callerHasPermission(caller, 'members.write'))) return []
     const supabase = createServerAdminClient()
 
     const { data: members, error } = await supabase
@@ -434,18 +484,21 @@ export const searchMembers = createServerFn({ method: 'POST' })
     }).parse(data)
   )
   .handler(async ({ data }): Promise<Member[]> => {
-    await getCaller(data.accessToken)
+    const caller = await getCaller(data.accessToken)
     // Service-role client: the anon server client has no user session, so the
     // members RLS (authenticated only) returned zero rows.
     const supabase = createServerAdminClient()
     const q = toSafeSearchTerm(data.query)
     if (!q) return []
+    const access = await memberAccess(supabase, caller)
+    if (hasNoMemberAccess(access)) return []
 
     const { data: members, error } = await supabase
       .from('members')
       .select('*')
       .eq('is_archived', false)
-      .or(`name.ilike.%${q}%,email.ilike.%${q}%,city.ilike.%${q}%`)
+      // Without members.read a match on a hidden field would reveal it.
+      .or(access.canReadAll ? `name.ilike.%${q}%,email.ilike.%${q}%,city.ilike.%${q}%` : `name.ilike.%${q}%`)
       .order('name')
       .limit(data.limit)
 
@@ -454,6 +507,6 @@ export const searchMembers = createServerFn({ method: 'POST' })
       throw new Error('Failed to search members')
     }
 
-    return members as Member[]
+    return toMemberViews(members as Member[], access)
   })
 
