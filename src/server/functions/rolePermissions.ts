@@ -5,13 +5,20 @@
 import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
 import { createServerAdminClient } from '../../lib/supabase'
-import { requirePermission, getCaller } from './_authGuard'
+import { requirePermission, getCaller, getPermissionMatrix } from './_authGuard'
 import { ALL_PERMISSIONS } from '../../lib/constants'
-import { changedPermissions, matrixChangeError } from '../../lib/accountRules'
+import { changedPermissions, matrixChangeError, surplusPermissions } from '../../lib/accountRules'
+import { permissionsForRole } from '../../lib/auth'
 import type { UserRole } from '../../lib/types'
 
 const ROLE_VALUES = ['admin', 'finance', 'satellite', 'registration', 'discipleship', 'member'] as const
 const ALLOWED_PERMISSIONS = new Set<string>(ALL_PERMISSIONS as string[])
+
+// A non-admin caller changes only permissions held; admin is unrestricted.
+async function heldPermissions(admin: ReturnType<typeof createServerAdminClient>, role: UserRole) {
+  if (role === 'admin') return ['*']
+  return permissionsForRole(role, await getPermissionMatrix(admin))
+}
 
 function emptyMatrix(): Record<UserRole, string[]> {
   return { admin: [], finance: [], satellite: [], registration: [], discipleship: [], member: [] }
@@ -61,10 +68,11 @@ export const toggleRolePermission = createServerFn({ method: 'POST' })
     if (!ALLOWED_PERMISSIONS.has(data.permission)) {
       throw new Error('Unknown permission')
     }
-    const refusal = matrixChangeError(caller.role, data.role, [data.permission])
+    const admin = createServerAdminClient()
+    const held = await heldPermissions(admin, caller.role)
+    const refusal = matrixChangeError(caller.role, data.role, [data.permission], held)
     if (refusal) throw new Error(refusal)
 
-    const admin = createServerAdminClient()
     if (data.enabled) {
       const { error } = await admin
         .from('role_permissions')
@@ -102,25 +110,35 @@ export const setRolePermissions = createServerFn({ method: 'POST' })
     const perms = [...new Set(data.permissions)].filter((p) => ALLOWED_PERMISSIONS.has(p))
     const admin = createServerAdminClient()
 
-    if (caller.role !== 'admin') {
-      const { data: rows, error: readErr } = await admin
-        .from('role_permissions')
-        .select('permission')
-        .eq('role', data.role)
-      if (readErr) throw new Error('Failed to update permissions')
-      const current = (rows ?? []).map((row) => row.permission as string)
-      const refusal = matrixChangeError(caller.role, data.role, changedPermissions(current, perms))
-      if (refusal) throw new Error(refusal)
-    }
+    const { data: rows, error: readErr } = await admin
+      .from('role_permissions')
+      .select('permission')
+      .eq('role', data.role)
+    if (readErr) throw new Error('Failed to update permissions')
+    const current = (rows ?? []).map((row) => row.permission as string)
+    const held = await heldPermissions(admin, caller.role)
+    const refusal = matrixChangeError(caller.role, data.role, changedPermissions(current, perms), held)
+    if (refusal) throw new Error(refusal)
 
-    const { error: delErr } = await admin.from('role_permissions').delete().eq('role', data.role)
-    if (delErr) throw new Error('Failed to update permissions')
-
+    // Add before removing: a failed write never leaves the role empty.
     if (perms.length > 0) {
       const { error: insErr } = await admin
         .from('role_permissions')
-        .insert(perms.map((permission) => ({ role: data.role, permission })))
+        .upsert(
+          perms.map((permission) => ({ role: data.role, permission })),
+          { onConflict: 'role,permission' },
+        )
       if (insErr) throw new Error('Failed to update permissions')
+    }
+
+    const surplus = surplusPermissions(current, perms)
+    if (surplus.length > 0) {
+      const { error: delErr } = await admin
+        .from('role_permissions')
+        .delete()
+        .eq('role', data.role)
+        .in('permission', surplus)
+      if (delErr) throw new Error('Failed to update permissions')
     }
     return { success: true, role: data.role, permissions: perms }
   })

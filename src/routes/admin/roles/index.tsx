@@ -8,7 +8,7 @@ import { useAuth } from '../../../components/AuthProvider'
 import { getRolePermissions, toggleRolePermission } from '../../../server/functions/rolePermissions'
 import { PERMISSION_CATALOG } from '../../../lib/constants'
 import { matrixChangeError } from '../../../lib/accountRules'
-import { ROLE_ORDER, getRoleDisplayName, getRoleDescription } from '../../../lib/auth'
+import { ROLE_ORDER, getRoleDisplayName, getRoleDescription, permissionsForRole } from '../../../lib/auth'
 import { usePermissionCheck } from '../../../lib/useLivePermission'
 import { PermissionCheckFailed } from '../../../components/ProtectedRoute'
 import type { UserRole } from '../../../lib/types'
@@ -168,6 +168,7 @@ function RolesPage() {
                       onToggle={handleToggle}
                       savingKey={savingKey}
                       callerRole={profile!.role}
+                      callerPermissions={permissionsForRole(profile!.role, matrix)}
                     />
                   ))}
                 </tbody>
@@ -187,9 +188,10 @@ interface GroupRowsProps {
   onToggle: (role: UserRole, permission: string) => void
   savingKey: string | null
   callerRole: UserRole
+  callerPermissions: string[]
 }
 
-function RolesGroupRows({ group, permissions, roleHas, onToggle, savingKey, callerRole }: GroupRowsProps) {
+function RolesGroupRows({ group, permissions, roleHas, onToggle, savingKey, callerRole, callerPermissions }: GroupRowsProps) {
   return (
     <>
       <tr className="bg-gray-50">
@@ -205,7 +207,7 @@ function RolesGroupRows({ group, permissions, roleHas, onToggle, savingKey, call
           </td>
           {ROLE_ORDER.map((role) => {
             const checked = roleHas(role, perm.value)
-            const locked = role === 'admin' || matrixChangeError(callerRole, role, [perm.value]) !== null
+            const locked = role === 'admin' || matrixChangeError(callerRole, role, [perm.value], callerPermissions) !== null
             const key = `${role}:${perm.value}`
             return (
               <td key={role} className="px-2 py-2 text-center">

@@ -13,6 +13,14 @@ import {
   isAdminOnlyPermission,
   matrixChangeError,
   changedPermissions,
+  surplusPermissions,
+  ROLE_GRANT_ERROR,
+  PERMISSION_NOT_HELD_ERROR,
+  ACCOUNT_EXISTS_ERROR,
+  ACCOUNT_IN_USE_ERROR,
+  invitationTargetError,
+  shareableInviteLink,
+  linkedToAnotherAccount,
   financePinClearError,
   type AccountChange,
 } from '../../lib/accountRules'
@@ -26,6 +34,8 @@ const base: AccountChange = {
   action: 'setRole',
   nextRole: 'finance',
   activeAdminCount: 2,
+  callerPermissions: ['users.manage', 'members.read', 'members.write'],
+  nextRolePermissions: ['members.read'],
 }
 const change = (over: Partial<AccountChange>) => accountChangeError({ ...base, ...over })
 const activeAdmin = { role: 'admin', isActive: true } as const
@@ -112,19 +122,20 @@ describe('financePinClearError', () => {
 })
 
 describe('matrixChangeError', () => {
+  const held = ['members.read']
   it('limits users.manage, roles.manage and the admin role to admin callers', () => {
-    expect(matrixChangeError('discipleship', 'member', ['users.manage'])).toBe(ADMIN_ONLY_ERROR)
-    expect(matrixChangeError('discipleship', 'member', ['roles.manage'])).toBe(ADMIN_ONLY_ERROR)
-    expect(matrixChangeError('discipleship', 'admin', ['members.read'])).toBe(ADMIN_ONLY_ERROR)
-    expect(matrixChangeError('discipleship', 'member', ['members.read'])).toBeNull()
-    expect(matrixChangeError('admin', 'member', ['users.manage'])).toBeNull()
+    expect(matrixChangeError('discipleship', 'member', ['users.manage'], held)).toBe(ADMIN_ONLY_ERROR)
+    expect(matrixChangeError('discipleship', 'member', ['roles.manage'], held)).toBe(ADMIN_ONLY_ERROR)
+    expect(matrixChangeError('discipleship', 'admin', ['members.read'], held)).toBe(ADMIN_ONLY_ERROR)
+    expect(matrixChangeError('discipleship', 'member', ['members.read'], held)).toBeNull()
+    expect(matrixChangeError('admin', 'member', ['users.manage'], held)).toBeNull()
     expect(isAdminOnlyPermission('members.read')).toBe(false)
   })
 
   it('refuses a non-admin change to the own role permissions', () => {
-    expect(matrixChangeError('discipleship', 'discipleship', ['members.read'])).toBe(OWN_PERMISSIONS_ERROR)
-    expect(matrixChangeError('discipleship', 'discipleship', [])).toBe(OWN_PERMISSIONS_ERROR)
-    expect(matrixChangeError('admin', 'admin', ['members.read'])).toBeNull()
+    expect(matrixChangeError('discipleship', 'discipleship', ['members.read'], held)).toBe(OWN_PERMISSIONS_ERROR)
+    expect(matrixChangeError('discipleship', 'discipleship', [], held)).toBe(OWN_PERMISSIONS_ERROR)
+    expect(matrixChangeError('admin', 'admin', ['members.read'], held)).toBeNull()
   })
 
   it('reports only the permissions that differ', () => {
@@ -138,5 +149,73 @@ describe('matrixChangeError', () => {
 describe('permission catalog', () => {
   it('offers ministries.delete', () => {
     expect(ALL_PERMISSIONS).toContain('ministries.delete')
+  })
+})
+
+describe('role grant limit', () => {
+  const stronger = { nextRolePermissions: ['members.read', 'finances.write'] }
+
+  it('refuses a non-admin granting a role with a permission the caller lacks', () => {
+    expect(change(stronger)).toBe(ROLE_GRANT_ERROR)
+    expect(change({ ...stronger, action: 'invite', targetId: null, target: null })).toBe(ROLE_GRANT_ERROR)
+  })
+
+  it('counts a broader held permission as holding the narrower one', () => {
+    expect(change({ nextRolePermissions: ['members.write.self'] })).toBeNull()
+  })
+
+  it('leaves admin callers unrestricted', () => {
+    expect(change({ ...stronger, callerRole: 'admin', callerPermissions: [] })).toBeNull()
+  })
+
+  it('allows a save that keeps the target role, and a revoke or resend', () => {
+    expect(change({ ...stronger, target: { role: 'finance', isActive: true } })).toBeNull()
+    expect(change({ ...stronger, action: 'invitation' })).toBeNull()
+  })
+
+  it('refuses a non-admin toggle of a permission not held', () => {
+    expect(matrixChangeError('discipleship', 'member', ['finances.write'], ['roles.manage'])).toBe(PERMISSION_NOT_HELD_ERROR)
+    expect(matrixChangeError('discipleship', 'member', ['members.read', 'finances.write'], ['members.read'])).toBe(PERMISSION_NOT_HELD_ERROR)
+    expect(matrixChangeError('discipleship', 'member', ['members.write.self'], ['members.write'])).toBeNull()
+    expect(matrixChangeError('admin', 'member', ['finances.write'], [])).toBeNull()
+  })
+
+  it('lists only the permissions to remove', () => {
+    expect(surplusPermissions(['a', 'b'], ['b', 'c'])).toEqual(['a'])
+  })
+})
+
+describe('invitationTargetError', () => {
+  const pending = { isActive: true, hasLoggedIn: false }
+
+  it('allows an address with no account', () => {
+    expect(invitationTargetError('invite', null)).toBeNull()
+  })
+
+  it('refuses an invite to a used or active account', () => {
+    expect(invitationTargetError('invite', { signedIn: true, profile: null })).toBe(ACCOUNT_IN_USE_ERROR)
+    expect(invitationTargetError('invite', { signedIn: false, profile: pending })).toBe(ACCOUNT_EXISTS_ERROR)
+    expect(invitationTargetError('invite', { signedIn: false, profile: { isActive: false, hasLoggedIn: false } })).toBeNull()
+  })
+
+  it('resends only to an account never signed in', () => {
+    expect(invitationTargetError('resend', { signedIn: false, profile: pending })).toBeNull()
+    expect(invitationTargetError('resend', { signedIn: true, profile: pending })).toBe(ACCOUNT_IN_USE_ERROR)
+    expect(invitationTargetError('resend', { signedIn: false, profile: { isActive: true, hasLoggedIn: true } })).toBe(ACCOUNT_IN_USE_ERROR)
+  })
+})
+
+describe('shareableInviteLink', () => {
+  it('gives the raw link to admin callers only', () => {
+    expect(shareableInviteLink('admin', 'link')).toBe('link')
+    expect(shareableInviteLink('discipleship', 'link')).toBeNull()
+  })
+})
+
+describe('linkedToAnotherAccount', () => {
+  it('ignores the caller own profile', () => {
+    expect(linkedToAnotherAccount([], 'me')).toBe(false)
+    expect(linkedToAnotherAccount(['me'], 'me')).toBe(false)
+    expect(linkedToAnotherAccount(['me', 'other'], 'me')).toBe(true)
   })
 })

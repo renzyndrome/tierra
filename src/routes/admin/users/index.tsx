@@ -156,7 +156,7 @@ function UsersPage() {
       setInviteNotice(
         res.emailed
           ? `Invitation email sent to ${inviteEmail.trim()}.`
-          : `Account created for ${inviteEmail.trim()}. Email could not be sent automatically — share the invite link below.`,
+          : res.notice ?? `Account created for ${inviteEmail.trim()}. Email could not be sent automatically — share the invite link below.`,
       )
       setInviteLink(res.actionLink)
       setInviteSent(true)
