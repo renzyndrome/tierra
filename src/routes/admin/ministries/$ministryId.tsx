@@ -3,6 +3,7 @@
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { useAuth } from '../../../components/AuthProvider'
+import { useToast } from '../../../components/ui/toast'
 import { supabase } from '../../../lib/supabase'
 import { useRefetchOnFocus } from '../../../lib/useRefetchOnFocus'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../../../components/ui/card'
@@ -56,6 +57,7 @@ function MinistryDetailPage() {
   const navigate = useNavigate()
   const { ministryId } = Route.useParams()
   const { isAuthenticated, isLoading: authLoading, session } = useAuth()
+  const toast = useToast()
   const accessToken = session?.access_token ?? ''
 
   const [ministry, setMinistry] = useState<MinistryDetail | null>(null)
@@ -176,7 +178,7 @@ function MinistryDetailPage() {
       await addMemberToMinistry({ data: { accessToken, memberId, ministryId, role: addRole } })
       await fetchMinistry(false)
     } catch (err: any) {
-      alert(err.message || 'Member not added. Retry.')
+      toast.error(err.message || 'Member not added. Retry.')
     }
     setIsUpdating(false)
   }
@@ -190,7 +192,7 @@ function MinistryDetailPage() {
       setMemberToRemove(null)
       await fetchMinistry(false)
     } catch (err: any) {
-      alert(err.message || 'Member not removed. Retry.')
+      toast.error(err.message || 'Member not removed. Retry.')
     }
     setIsUpdating(false)
   }
@@ -202,7 +204,7 @@ function MinistryDetailPage() {
       await updateMemberMinistryRole({ data: { accessToken, memberId, ministryId, role: newRole } })
       await fetchMinistry(false)
     } catch (err: any) {
-      alert(err.message || 'Role not updated. Retry.')
+      toast.error(err.message || 'Role not updated. Retry.')
     }
     setIsUpdating(false)
   }
@@ -238,7 +240,7 @@ function MinistryDetailPage() {
     await fetchMinistry(false)
 
     if (errors.length > 0) {
-      alert(`Some members not added:\n${errors.join('\n')}`)
+      toast.error(`Some members not added:\n${errors.join('\n')}`)
     }
   }
 

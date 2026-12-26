@@ -11,6 +11,8 @@ import { TanStackDevtools } from '@tanstack/react-devtools'
 import appCss from '../styles.css?url'
 import { AuthProvider } from '../components/AuthProvider'
 import { AuthGate } from '../components/AuthGate'
+import { DialogsProvider } from '../components/ui/confirm-dialog'
+import { ToastProvider } from '../components/ui/toast'
 import { getPublicEnvScript } from '../lib/runtimeEnv'
 
 export const Route = createRootRoute({
@@ -69,9 +71,13 @@ function RootComponent() {
       </head>
       <body className="min-h-screen bg-gray-50 text-gray-900 antialiased">
         <AuthProvider>
-          <AuthGate>
-            <Outlet />
-          </AuthGate>
+          <ToastProvider>
+            <DialogsProvider>
+              <AuthGate>
+                <Outlet />
+              </AuthGate>
+            </DialogsProvider>
+          </ToastProvider>
         </AuthProvider>
         {showDevtools && (
           <TanStackDevtools

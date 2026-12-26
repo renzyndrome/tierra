@@ -6,6 +6,7 @@
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
 import { useState, useEffect, useCallback } from 'react'
 import { useAuth } from '../../../components/AuthProvider'
+import { useTextPrompt } from '../../../components/ui/confirm-dialog'
 import { AdminRoute } from '../../../components/ProtectedRoute'
 import { RegisterWalkInDialog } from '../../../components/RegisterWalkInDialog'
 import { PropheticPromptCard } from '../../../components/PropheticPromptCard'
@@ -102,6 +103,7 @@ function SessionDetail() {
   const { sessionId } = Route.useParams()
   const navigate = useNavigate()
   const { session } = useAuth()
+  const promptText = useTextPrompt()
   const accessToken = session?.access_token
   const can = usePermissionCheck()
   const canWrite = can('registration.write') === true
@@ -253,7 +255,12 @@ function SessionDetail() {
                 setCopied(true)
                 setTimeout(() => setCopied(false), 2000)
               } catch {
-                window.prompt('Copy this shareable QR display link:', url)
+                void promptText({
+                  title: 'Copy this shareable QR display link:',
+                  defaultValue: url,
+                  readOnly: true,
+                  confirmLabel: 'Close',
+                })
               }
             }}
           >

@@ -3,6 +3,7 @@
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { useAuth } from '../../../components/AuthProvider'
+import { useToast } from '../../../components/ui/toast'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../../../components/ui/card'
 import { Button } from '../../../components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../../../components/ui/dialog'
@@ -46,6 +47,7 @@ function CellGroupDetailPage() {
   const navigate = useNavigate()
   const { groupId } = Route.useParams()
   const { isAuthenticated, isLoading: authLoading, session } = useAuth()
+  const toast = useToast()
   const accessToken = session?.access_token ?? ''
 
   const [cellGroup, setCellGroup] = useState<CellGroupDetail | null>(null)
@@ -152,7 +154,7 @@ function CellGroupDetailPage() {
       if (enrollFailedAfter(false, added)) setAddNotice(AGAPAY_ENROLL_FAILED_RETRY_ON_EDIT)
       await fetchCellGroup(false)
     } catch (err: any) {
-      alert(err.message || 'Member not added. Retry.')
+      toast.error(err.message || 'Member not added. Retry.')
     }
     setIsUpdating(false)
   }
@@ -166,7 +168,7 @@ function CellGroupDetailPage() {
       setMemberToRemove(null)
       await fetchCellGroup(false)
     } catch (err: any) {
-      alert(err.message || 'Member not removed. Retry.')
+      toast.error(err.message || 'Member not removed. Retry.')
     }
     setIsUpdating(false)
   }
