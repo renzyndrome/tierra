@@ -32,7 +32,7 @@ const maintenanceInsertSchema = z.object({
 // LIST MAINTENANCE LOGS FOR AN ITEM
 // ============================================
 
-export const getMaintenanceLogs = createServerFn({ method: 'GET' })
+export const getMaintenanceLogs = createServerFn({ method: 'POST' })
   .inputValidator((data: { accessToken: string; itemId: string }) =>
     z.object({ accessToken: z.string(), itemId: z.string().uuid() }).parse(data),
   )

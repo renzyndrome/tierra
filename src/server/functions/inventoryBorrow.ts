@@ -70,7 +70,7 @@ const borrowInsertSchema = z
 // LIST BORROW REQUESTS
 // ============================================
 
-export const getBorrowRequests = createServerFn({ method: 'GET' })
+export const getBorrowRequests = createServerFn({ method: 'POST' })
   .inputValidator(
     (data: { accessToken: string; status?: BorrowStatus; itemId?: string }) =>
       z

@@ -29,7 +29,7 @@ const ministryUpdateSchema = ministryInsertSchema.partial()
 // GET ALL MINISTRIES (simple list for dropdowns)
 // ============================================
 
-export const getAllMinistries = createServerFn({ method: 'GET' })
+export const getAllMinistries = createServerFn({ method: 'POST' })
   .inputValidator((data: { accessToken: string; activeOnly?: boolean }) =>
     z.object({ accessToken: z.string(), activeOnly: z.boolean().optional().default(true) }).parse(data)
   )

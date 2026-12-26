@@ -43,7 +43,7 @@ const inventorySearchSchema = z.object({
 // GET ALL INVENTORY ITEMS (with filters)
 // ============================================
 
-export const getInventoryItems = createServerFn({ method: 'GET' })
+export const getInventoryItems = createServerFn({ method: 'POST' })
   .inputValidator((data: z.input<typeof inventorySearchSchema>) => inventorySearchSchema.parse(data))
   .handler(async ({ data }): Promise<InventoryItem[]> => {
     await requirePermission(data.accessToken, 'inventory.read')
@@ -124,7 +124,7 @@ export const getInventoryItems = createServerFn({ method: 'GET' })
 // GET SINGLE INVENTORY ITEM (with signed photo URL)
 // ============================================
 
-export const getInventoryItem = createServerFn({ method: 'GET' })
+export const getInventoryItem = createServerFn({ method: 'POST' })
   .inputValidator((data: { accessToken: string; id: string }) =>
     z.object({ accessToken: z.string(), id: z.string().uuid() }).parse(data)
   )
@@ -250,7 +250,7 @@ export const deleteInventoryItem = createServerFn({ method: 'POST' })
 // GET INVENTORY CATEGORIES
 // ============================================
 
-export const getInventoryCategories = createServerFn({ method: 'GET' })
+export const getInventoryCategories = createServerFn({ method: 'POST' })
   .inputValidator((data: { accessToken: string }) => z.object({ accessToken: z.string() }).parse(data))
   .handler(async ({ data }): Promise<InventoryCategory[]> => {
     await requirePermission(data.accessToken, 'inventory.read')

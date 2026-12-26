@@ -25,6 +25,7 @@ import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
 import { randomBytes } from 'node:crypto'
 import { createServerAdminClient } from '../../lib/supabase'
+import { readCountedRows } from '../../lib/financeLedger'
 import { getCaller, getCallerMemberId, getPermissionMatrix } from './_authGuard'
 import { permissionMatches, permissionsForRole } from '../../lib/auth'
 import { createInvitedAuthUser, findAuthUserByEmail, resendConfirmLink } from '../authInvite'
@@ -221,18 +222,21 @@ async function decorateCandidates(
   ]
 
   const [txRes, satRes] = await Promise.all([
-    admin
-      .from('financial_transactions')
-      .select('member_id, amount')
-      .eq('transaction_type', 'income')
-      .in('member_id', ids),
+    readCountedRows<{ member_id: string; amount: number | string }>(() =>
+      admin
+        .from('financial_transactions')
+        .select('member_id, amount')
+        .eq('transaction_type', 'income')
+        .in('member_id', ids),
+    ),
     satelliteIds.length
       ? admin.from('satellites').select('id, name').in('id', satelliteIds)
       : Promise.resolve({ data: [] as { id: string; name: string }[] }),
   ])
 
   const givingByMember = new Map<string, number>()
-  for (const t of (txRes.data ?? []) as unknown as { member_id: string; amount: number | string }[]) {
+  // A failed read shows no totals, never partial ones.
+  for (const t of txRes.error ? [] : txRes.rows) {
     givingByMember.set(t.member_id, (givingByMember.get(t.member_id) ?? 0) + Number(t.amount))
   }
   const satName = new Map(
@@ -385,7 +389,7 @@ export interface SignupGroupInfo {
  * PUBLIC. Resolve a sign-up token for the join page. Returns null for unknown,
  * disabled, or inactive — the page shows one generic screen for all of them.
  */
-export const getSignupGroup = createServerFn({ method: 'GET' })
+export const getSignupGroup = createServerFn({ method: 'POST' })
   .inputValidator((input: { token: string }) =>
     z.object({ token: z.string().min(4).max(100) }).parse(input),
   )
@@ -551,7 +555,7 @@ export const submitClaimSignup = createServerFn({ method: 'POST' })
  * own; admins and cell_groups.write holders see every active circle.
  * Lazily creates the signup-link row for circles added after the migration.
  */
-export const getMyLedGroups = createServerFn({ method: 'GET' })
+export const getMyLedGroups = createServerFn({ method: 'POST' })
   .inputValidator((input: { accessToken: string }) =>
     z.object({ accessToken: z.string() }).parse(input),
   )
@@ -714,7 +718,7 @@ const claimQueueSchema = z.object({
  * read — the directory changes, so a stored candidate list would go stale. This
  * mirrors getPendingMatches in attendance.ts.
  */
-export const getClaimQueue = createServerFn({ method: 'GET' })
+export const getClaimQueue = createServerFn({ method: 'POST' })
   .inputValidator((input: z.infer<typeof claimQueueSchema>) => claimQueueSchema.parse(input))
   .handler(async ({ data }): Promise<ClaimQueueItem[]> => {
     const approver = await requireGroupApprover(data.accessToken, data.cellGroupId ?? null)
@@ -1043,7 +1047,7 @@ export const undoClaimLink = createServerFn({ method: 'POST' })
  * The caller's own claim state, for the "being reviewed" banner on /profile.
  * Self-service: resolves the caller from the token and requires no permission.
  */
-export const getMyClaimStatus = createServerFn({ method: 'GET' })
+export const getMyClaimStatus = createServerFn({ method: 'POST' })
   .inputValidator((input: { accessToken: string }) =>
     z.object({ accessToken: z.string() }).parse(input),
   )

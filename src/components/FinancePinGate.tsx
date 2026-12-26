@@ -85,7 +85,10 @@ export function FinancePinGate({ onUnlock }: FinancePinGateProps) {
     setError('')
     try {
       await setFinancePin({ data: { accessToken, pin } })
-      onUnlock()
+      // Saving does not unlock. If the check below fails, the PIN is entered again.
+      setMode('enter')
+      const { valid } = await verifyFinancePin({ data: { accessToken, pin } })
+      if (valid) onUnlock()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to set PIN')
     } finally {

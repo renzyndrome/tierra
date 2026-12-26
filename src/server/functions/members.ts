@@ -71,7 +71,7 @@ const SELF_EDITABLE_FIELDS = new Set(['photo_url'])
 // GET MEMBER WITH RELATIONS
 // ============================================
 
-export const getMemberWithRelations = createServerFn({ method: 'GET' })
+export const getMemberWithRelations = createServerFn({ method: 'POST' })
   .inputValidator((data: { accessToken: string; id: string }) =>
     z.object({ accessToken: z.string(), id: z.string().uuid() }).parse(data)
   )
@@ -375,7 +375,7 @@ export const deleteMember = createServerFn({ method: 'POST' })
 // GET ALL MEMBERS (lightweight: id + name only)
 // ============================================
 
-export const getAllMembersLite = createServerFn({ method: 'GET' })
+export const getAllMembersLite = createServerFn({ method: 'POST' })
   .inputValidator((data: { accessToken: string }) => z.object({ accessToken: z.string() }).parse(data))
   .handler(async ({ data }): Promise<{ id: string; name: string }[]> => {
     await getCaller(data.accessToken)
@@ -401,7 +401,7 @@ export const getAllMembersLite = createServerFn({ method: 'GET' })
 
 // The members RLS hides archived rows from the browser client, so the
 // Archived view of the Members tab reads them here.
-export const getArchivedMembers = createServerFn({ method: 'GET' })
+export const getArchivedMembers = createServerFn({ method: 'POST' })
   .inputValidator((data: { accessToken: string }) => z.object({ accessToken: z.string() }).parse(data))
   .handler(async ({ data }): Promise<Member[]> => {
     await requirePermission(data.accessToken, 'members.read')
@@ -425,7 +425,7 @@ export const getArchivedMembers = createServerFn({ method: 'GET' })
 // SEARCH MEMBERS (simple text search)
 // ============================================
 
-export const searchMembers = createServerFn({ method: 'GET' })
+export const searchMembers = createServerFn({ method: 'POST' })
   .inputValidator((data: { accessToken: string; query: string; limit?: number }) =>
     z.object({
       accessToken: z.string(),

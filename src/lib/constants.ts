@@ -371,6 +371,11 @@ export const ALL_PERMISSIONS: Permission[] = PERMISSION_CATALOG.flatMap((g) =>
 // Finance PIN rules (per-user, server-verified).
 export const FINANCE_PIN_MIN_LENGTH = 4
 export const FINANCE_PIN_MAX_LENGTH = 12
+/** Wrong attempts before verification locks. */
+export const FINANCE_PIN_MAX_ATTEMPTS = 5
+export const FINANCE_PIN_LOCK_MINUTES = 15
+/** How long a correct PIN keeps the finance server functions open. */
+export const FINANCE_UNLOCK_MINUTES = 60
 
 // ============================================
 // SERVICE ATTENDANCE

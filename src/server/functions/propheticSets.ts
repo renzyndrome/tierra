@@ -43,7 +43,7 @@ function summarize(row: SetRow): PropheticWordSetSummary {
   }
 }
 
-export const getPropheticSets = createServerFn({ method: 'GET' })
+export const getPropheticSets = createServerFn({ method: 'POST' })
   .inputValidator((input: { accessToken: string; includeArchived?: boolean }) =>
     z.object({ accessToken: z.string(), includeArchived: z.boolean().optional() }).parse(input),
   )
@@ -65,7 +65,7 @@ export const getPropheticSets = createServerFn({ method: 'GET' })
     return ((rows ?? []) as unknown as SetRow[]).map(summarize)
   })
 
-export const getPropheticSet = createServerFn({ method: 'GET' })
+export const getPropheticSet = createServerFn({ method: 'POST' })
   .inputValidator((input: { accessToken: string; setId: string }) =>
     z.object({ accessToken: z.string(), setId: z.string().uuid() }).parse(input),
   )

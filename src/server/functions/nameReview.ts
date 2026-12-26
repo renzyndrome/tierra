@@ -23,7 +23,7 @@ const QUEUE_PAGE_MAX = 100
 // GET QUEUE (one page of one status + counts)
 // ============================================
 
-export const getNameReviewQueue = createServerFn({ method: 'GET' })
+export const getNameReviewQueue = createServerFn({ method: 'POST' })
   .inputValidator((data: { accessToken: string; status: NamePartsStatus; offset?: number; limit?: number }) =>
     z.object({
       accessToken: z.string(),
