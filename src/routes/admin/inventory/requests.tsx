@@ -6,6 +6,8 @@
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import { useAuth } from '../../../components/AuthProvider'
+import { useConfirm, useTextPrompt } from '../../../components/ui/confirm-dialog'
+import { useToast } from '../../../components/ui/toast'
 import { AdminRoute } from '../../../components/ProtectedRoute'
 import { usePermissionCheck } from '../../../lib/useLivePermission'
 import { getInventoryItems } from '../../../server/functions/inventory'
@@ -99,6 +101,9 @@ function emptyForm() {
 
 function BorrowRequestsPage() {
   const { session } = useAuth()
+  const toast = useToast()
+  const confirm = useConfirm()
+  const promptText = useTextPrompt()
   const accessToken = session?.access_token
   const can = usePermissionCheck()
   const canWrite = can('inventory.write') === true
@@ -181,15 +186,15 @@ function BorrowRequestsPage() {
   const handleCreate = async () => {
     if (!accessToken) return
     if (!form.item_id) {
-      alert('Select an item')
+      toast.error('Select an item')
       return
     }
     if (!form.borrower_member_id && !form.borrower_name.trim()) {
-      alert('Responsible borrower missing. Select a member or enter a name.')
+      toast.error('Responsible borrower missing. Select a member or enter a name.')
       return
     }
     if (form.destination_type === 'satellite' && !form.destination_satellite_id) {
-      alert('Select the destination satellite')
+      toast.error('Select the destination satellite')
       return
     }
     setSaving(true)
@@ -215,7 +220,7 @@ function BorrowRequestsPage() {
       setForm(emptyForm())
       await load()
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Request not submitted. Retry.')
+      toast.error(err instanceof Error ? err.message : 'Request not submitted. Retry.')
     } finally {
       setSaving(false)
     }
@@ -227,22 +232,33 @@ function BorrowRequestsPage() {
       await fn()
       await load()
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Action failed. Retry.')
+      toast.error(err instanceof Error ? err.message : 'Action failed. Retry.')
     }
   }
 
   const handleApprove = (id: string) =>
     runAction(() => approveBorrowRequest({ data: { accessToken: accessToken!, id } }))
 
-  const handleReject = (id: string) => {
-    const notes = window.prompt('Rejection reason (optional):')
+  const handleReject = async (id: string) => {
+    const notes = await promptText({
+      title: 'Rejection reason (optional):',
+      confirmLabel: 'Reject',
+      required: false,
+    })
     // null = Cancel on the prompt. An empty reason still rejects.
     if (notes === null) return
     return runAction(() => rejectBorrowRequest({ data: { accessToken: accessToken!, id, notes } }))
   }
 
-  const handleCancel = (id: string) => {
-    if (!confirm('Cancel request. No undo.')) return
+  const handleCancel = async (id: string) => {
+    const ok = await confirm({
+      title: 'Cancel request.',
+      description: 'No undo.',
+      confirmLabel: 'Cancel request',
+      cancelLabel: 'Keep request',
+      destructive: true,
+    })
+    if (!ok) return
     return runAction(() => cancelBorrowRequest({ data: { accessToken: accessToken!, id } }))
   }
 
@@ -267,7 +283,7 @@ function BorrowRequestsPage() {
       setConditionAction(null)
       await load()
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Action failed. Retry.')
+      toast.error(err instanceof Error ? err.message : 'Action failed. Retry.')
     } finally {
       setConditionSaving(false)
     }

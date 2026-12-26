@@ -15,6 +15,7 @@ import type { PropheticWordSetSummary } from '../lib/types'
 import { PropheticImportDialog } from './PropheticImportDialog'
 import { WelcomeMessageDialog } from './WelcomeMessageDialog'
 import { formatSetOption } from './PropheticSetSelect'
+import { useConfirm } from './ui/confirm-dialog'
 import { Card, CardContent } from './ui/card'
 import { Button } from './ui/button'
 import { Input } from './ui/input'
@@ -62,6 +63,7 @@ export function PropheticPromptCard({
   onSaved,
 }: PropheticPromptCardProps) {
   const [importing, setImporting] = useState(false)
+  const confirm = useConfirm()
   const [removing, setRemoving] = useState(false)
   const hasList = Boolean(words && words.words.length > 0)
   const isMessage = words?.kind === 'message'
@@ -133,7 +135,15 @@ export function PropheticPromptCard({
   const applySet = async () => {
     if (!accessToken || !chosenSet) return
     // A hand-imported or edited list exists nowhere else.
-    if (hasList && !wordSet && !window.confirm('Replace the imported word list with this set. The imported list is not kept.')) return
+    if (hasList && !wordSet) {
+      const ok = await confirm({
+        title: 'Replace the imported word list with this set.',
+        description: 'The imported list is not kept.',
+        confirmLabel: 'Replace',
+        destructive: true,
+      })
+      if (!ok) return
+    }
     setApplying(true)
     setError('')
     try {

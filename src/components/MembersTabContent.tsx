@@ -5,6 +5,8 @@ import { Link } from '@tanstack/react-router'
 import { MemberCard, MemberCardSkeleton } from './MemberCard'
 import { archiveMember, restoreMember, deleteMember } from '../server/functions/members'
 import { useAuth } from './AuthProvider'
+import { useConfirm } from './ui/confirm-dialog'
+import { useToast } from './ui/toast'
 import { getPlaceholderAvatar } from '../lib/storage'
 import { MEMBER_CATEGORIES, LEADERSHIP_LEVELS, DISCIPLESHIP_JOURNEY_STAGES, STAGE_LABELS } from '../lib/constants'
 import type { Member, Satellite } from '../lib/types'
@@ -58,6 +60,8 @@ type ViewMode = 'card' | 'table'
 
 export function MembersTabContent({ members: activeMembers, archivedMembers = [], satellites, isLoading, onDataChanged, memberIdsInCellGroups }: MembersTabContentProps) {
   const { session } = useAuth()
+  const toast = useToast()
+  const confirm = useConfirm()
   const accessToken = session?.access_token ?? ''
   // View mode
   const [viewMode, setViewMode] = useState<ViewMode>('card')
@@ -186,14 +190,19 @@ export function MembersTabContent({ members: activeMembers, archivedMembers = []
   }
 
   const handleArchive = async (member: Member) => {
-    if (!confirm(`Archive ${member.name}. Restore from Archived.`)) return
+    const ok = await confirm({
+      title: `Archive ${member.name}.`,
+      description: 'Restore from Archived.',
+      confirmLabel: 'Archive',
+    })
+    if (!ok) return
     try {
       await archiveMember({ data: { accessToken, id: member.id } })
       onDataChanged()
     } catch (error) {
       console.error('Error archiving member:', error)
       // Refusals (disciples assigned, leads a circle) come back as the message.
-      alert(error instanceof Error && error.message ? error.message : 'Archive failed. Retry.')
+      toast.error(error instanceof Error && error.message ? error.message : 'Archive failed. Retry.')
     }
   }
 
@@ -203,7 +212,7 @@ export function MembersTabContent({ members: activeMembers, archivedMembers = []
       onDataChanged()
     } catch (error) {
       console.error('Error restoring member:', error)
-      alert('Restore failed. Retry.')
+      toast.error('Restore failed. Retry.')
     }
   }
 
@@ -218,7 +227,7 @@ export function MembersTabContent({ members: activeMembers, archivedMembers = []
     } catch (error) {
       console.error('Error deleting member:', error)
       // Refusals (disciples assigned, leads a circle, Agapay history) come back as the message.
-      alert(error instanceof Error && error.message ? error.message : 'Delete failed. Retry.')
+      toast.error(error instanceof Error && error.message ? error.message : 'Delete failed. Retry.')
     } finally {
       setIsDeleting(false)
     }

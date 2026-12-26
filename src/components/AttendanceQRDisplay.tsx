@@ -47,7 +47,13 @@ export function AttendanceQRDisplay({
       </p>
 
       <div className="bg-white p-6 md:p-10 rounded-3xl shadow-2xl">
-        <QRCodeSVG value={checkinUrl} size={360} level="M" includeMargin={false} />
+        <QRCodeSVG
+          value={checkinUrl}
+          size={360}
+          level="M"
+          includeMargin={false}
+          style={{ width: 'min(360px, 80vw)', maxWidth: '100%', height: 'auto' }}
+        />
       </div>
 
       <p className="text-white/90 mt-8 text-xl md:text-2xl">Scan to check in</p>
