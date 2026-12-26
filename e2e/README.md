@@ -13,6 +13,13 @@ Covers:
   authenticated test needs an admin login. Requires the
   `2026-07-17_inventory_module.sql` migration applied.
 
+## Production guard
+
+The run stops before any test when the app is `admin.questlaguna.org` or the
+database (`E2E_BASE_URL` or `VITE_SUPABASE_URL`, `.env` included) is a
+`*.supabase.co` project. `E2E_ALLOW_PRODUCTION_READONLY=1` runs the read-only
+specs only: `auth-gate`, `header-identity`, `smoke-account-mgmt`.
+
 ## One-time setup
 
 ```bash
