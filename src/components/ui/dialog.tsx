@@ -5,6 +5,7 @@ import * as DialogPrimitive from "@radix-ui/react-dialog"
 import { XIcon } from "lucide-react"
 
 import { cn } from "@/lib/utils"
+import { TOAST_REGION_SELECTOR } from "./toast"
 
 function Dialog({
   ...props
@@ -50,6 +51,7 @@ function DialogContent({
   className,
   children,
   showCloseButton = true,
+  onPointerDownOutside,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   showCloseButton?: boolean
@@ -64,6 +66,12 @@ function DialogContent({
           className
         )}
         {...props}
+        onPointerDownOutside={(event) => {
+          // A press on a toast is not a press outside the dialog.
+          const target = event.target as Element | null
+          if (target?.closest?.(TOAST_REGION_SELECTOR)) event.preventDefault()
+          onPointerDownOutside?.(event)
+        }}
       >
         {children}
         {showCloseButton && (

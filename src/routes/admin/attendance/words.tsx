@@ -8,6 +8,7 @@
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { useCallback, useEffect, useState } from 'react'
 import { useAuth } from '../../../components/AuthProvider'
+import { useConfirm } from '../../../components/ui/confirm-dialog'
 import { AdminRoute } from '../../../components/ProtectedRoute'
 import { PropheticImportDialog } from '../../../components/PropheticImportDialog'
 import { suggestSetTitle } from '../../../components/PropheticSetSelect'
@@ -56,6 +57,7 @@ interface Editing {
 
 function PropheticSetsPage() {
   const { session } = useAuth()
+  const confirm = useConfirm()
   const accessToken = session?.access_token
   const can = usePermissionCheck()
   const canWrite = can('registration.write') === true
@@ -243,9 +245,15 @@ function PropheticSetsPage() {
                           variant="ghost"
                           disabled={busyId === set.id}
                           className="text-red-600 hover:text-red-700"
-                          onClick={() => {
+                          onClick={async () => {
                             if (!accessToken) return
-                            if (!window.confirm(`Delete "${set.title}" for good. Sessions keep their words.`)) return
+                            const ok = await confirm({
+                              title: `Delete "${set.title}" for good.`,
+                              description: 'Sessions keep their words.',
+                              confirmLabel: 'Delete',
+                              destructive: true,
+                            })
+                            if (!ok) return
                             run(set.id, () => deletePropheticSet({ data: { accessToken, setId: set.id } }))
                           }}
                         >

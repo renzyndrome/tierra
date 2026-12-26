@@ -4,6 +4,8 @@
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { useState, useEffect, useCallback } from 'react'
 import { useAuth } from '../../../components/AuthProvider'
+import { useConfirm } from '../../../components/ui/confirm-dialog'
+import { useToast } from '../../../components/ui/toast'
 import { AdminRoute } from '../../../components/ProtectedRoute'
 import { usePermissionCheck } from '../../../lib/useLivePermission'
 import { churchToday } from '../../../lib/sessionSchedule'
@@ -66,6 +68,8 @@ function todayISO(): string {
 function InventoryItemDetail() {
   const { itemId } = Route.useParams()
   const { session } = useAuth()
+  const toast = useToast()
+  const confirm = useConfirm()
   const accessToken = session?.access_token
   const can = usePermissionCheck()
   const canWrite = can('inventory.write') === true
@@ -133,7 +137,7 @@ function InventoryItemDetail() {
       const ls = await getMaintenanceLogs({ data: { accessToken, itemId } })
       setLogs(ls)
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Maintenance log not saved. Retry.')
+      toast.error(err instanceof Error ? err.message : 'Maintenance log not saved. Retry.')
     } finally {
       setSavingLog(false)
     }
@@ -141,12 +145,18 @@ function InventoryItemDetail() {
 
   const handleDeleteLog = async (id: string) => {
     if (!accessToken) return
-    if (!confirm('Delete maintenance log. Permanent.')) return
+    const ok = await confirm({
+      title: 'Delete maintenance log.',
+      description: 'Permanent.',
+      confirmLabel: 'Delete',
+      destructive: true,
+    })
+    if (!ok) return
     try {
       await deleteMaintenanceLog({ data: { accessToken, id } })
       setLogs((prev) => prev.filter((l) => l.id !== id))
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Log not deleted. Retry.')
+      toast.error(err instanceof Error ? err.message : 'Log not deleted. Retry.')
     }
   }
 
