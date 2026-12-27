@@ -6,13 +6,16 @@ import { useConfirm, useTextPrompt } from '../ui/confirm-dialog'
 import { useToast } from '../ui/toast'
 import { Button } from '../ui/button'
 import {
+  exportRegistrations,
   getRegistrations,
   rejectRegistration,
   sendRegistrationLogin,
   type RegistrationItem,
   type RegistrationPage,
 } from '../../server/functions/memberRegistrationAdmin'
-import { REGISTRATION_PAGE_SIZE } from '../../lib/registrationReview'
+import { REGISTRATION_EXPORT_HEADERS, REGISTRATION_PAGE_SIZE } from '../../lib/registrationReview'
+import { toCsv } from '../../lib/followUp'
+import { churchToday } from '../../lib/sessionSchedule'
 import { usePermissionCheck } from '../../lib/useLivePermission'
 import type { RegistrationStatus } from '../../lib/registrationTypes'
 import { RegistrationCard } from './RegistrationCard'
@@ -39,6 +42,7 @@ export function RegistrationQueue({
   const canInvite = MEMBER_LOGIN_ENABLED && can('users.manage') === true
 
   const [status, setStatus] = useState<RegistrationStatus>('pending')
+  const [exporting, setExporting] = useState(false)
   const [page, setPage] = useState(0)
   const [result, setResult] = useState<RegistrationPage | null>(null)
   const [error, setError] = useState('')
@@ -114,6 +118,29 @@ export function RegistrationQueue({
     })
   }
 
+  // One sheet of every pending and linked registration, for the login plan.
+  const handleExport = async () => {
+    setExporting(true)
+    try {
+      const { rows } = await exportRegistrations({ data: { accessToken } })
+      if (rows.length === 0) {
+        toast.error('No registrations to export.')
+        return
+      }
+      const csv = toCsv(REGISTRATION_EXPORT_HEADERS, rows)
+      const url = URL.createObjectURL(new Blob(['\ufeff', csv], { type: 'text/csv;charset=utf-8;' }))
+      const link = document.createElement('a')
+      link.href = url
+      link.download = `registrations-${churchToday()}.csv`
+      link.click()
+      URL.revokeObjectURL(url)
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Export failed. Retry.')
+    } finally {
+      setExporting(false)
+    }
+  }
+
   const pages = result ? Math.max(1, Math.ceil(result.total / REGISTRATION_PAGE_SIZE)) : 1
 
   return (
@@ -134,6 +161,11 @@ export function RegistrationQueue({
             {label}
           </button>
         ))}
+        {canWrite && (
+          <Button variant="outline" className="ml-auto min-h-11" disabled={exporting} onClick={handleExport}>
+            {exporting ? 'Exporting…' : 'Export'}
+          </Button>
+        )}
       </div>
 
       {error ? (

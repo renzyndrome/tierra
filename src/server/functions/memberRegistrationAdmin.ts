@@ -1,5 +1,5 @@
 // Admin review of member self-registrations and remembered phones.
-import { MEMBER_LOGIN_DISABLED } from '../../lib/registrationReview'
+import { MEMBER_LOGIN_DISABLED, registrationExportRows } from '../../lib/registrationReview'
 //
 // Reading the queue needs cell_groups.write (the church-wide permission of the
 // claim queue). Every decision needs members.write. Sending a login needs
@@ -510,6 +510,37 @@ export const getRegistrations = createServerFn({ method: 'POST' })
     }
 
     return { items, total: pageRes.count ?? 0, pendingCount: pendingRes.count ?? 0 }
+  })
+
+/**
+ * Every pending and linked registration, for the login planning sheet. The
+ * sheet carries contact details, so it needs the member write permission.
+ */
+export const exportRegistrations = createServerFn({ method: 'POST' })
+  .inputValidator((input: { accessToken: string }) => z.object({ accessToken: z.string() }).parse(input))
+  .handler(async ({ data }): Promise<{ rows: string[][] }> => {
+    await requirePermission(data.accessToken, 'members.write')
+    const admin = createServerAdminClient()
+
+    const read = await fetchAllPages<MemberRegistration>(
+      (from, to) =>
+        admin
+          .from('member_registrations' as 'members')
+          .select('*')
+          .in('status' as 'id', ['pending', 'linked'])
+          .order('created_at', { ascending: true })
+          .order('id', { ascending: true })
+          .range(from, to) as never,
+    )
+    if (read.error) fail(LOAD_FAILED, read.error)
+
+    const regs = read.rows
+    const [satellites, circles, members] = await Promise.all([
+      allSatelliteNames(admin),
+      namesById(admin, 'cell_groups', unique(regs.map((r) => r.cell_group_id))),
+      namesById(admin, 'members', unique(regs.map((r) => r.matched_member_id))),
+    ])
+    return { rows: registrationExportRows(regs, { members, satellites, circles }) }
   })
 
 export const getPendingRegistrationCount = createServerFn({ method: 'POST' })
