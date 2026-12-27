@@ -10,7 +10,7 @@ import {
 } from './memberClaim'
 import { AUTO_MATCH_CONFIDENCE, nameMatchConfidence, normalizeEmail, normalizePhone } from './nameMatch'
 import { cleanPart, composeName } from './nameParts'
-import { isoDate } from './registration'
+import { checkInsOfRegistrant, isoDate } from './registration'
 import type { MemberRegistration, RegistrationCandidate } from './registrationTypes'
 
 export const REGISTRATION_ALREADY_RESOLVED = 'Registration already resolved. Reload the list.'
@@ -98,7 +98,10 @@ function addedMinistries(reg: MemberRegistration, record: MemberSnapshot): strin
   return reg.ministry_ids.filter((id) => !record.ministryIds.includes(id))
 }
 
-/** Answers that differ from the record. Only fields empty on the record start ticked. */
+/**
+ * Answers that differ from the record. Only fields empty on the record start
+ * ticked; mobile and email also need the full birthday to equal the record.
+ */
 export function fieldDiffs(
   reg: MemberRegistration,
   record: MemberSnapshot,
@@ -108,12 +111,13 @@ export function fieldDiffs(
   const add = (field: RegistrationField, submitted: string, current: string, emptyOnRecord: boolean) =>
     out.push({ field, submitted, current, defaultTicked: emptyOnRecord })
   const name = (map: ReadonlyMap<string, string>, id: string) => map.get(id) ?? 'Unknown'
+  const birthdayProven = Boolean(record.birthday) && record.birthday?.slice(0, 10) === registrationBirthday(reg)
 
   if (cleanPart(reg.phone) && normalizePhone(reg.phone) !== normalizePhone(record.phone)) {
-    add('phone', reg.phone, record.phone ?? '', !cleanPart(record.phone))
+    add('phone', reg.phone, record.phone ?? '', birthdayProven && !cleanPart(record.phone))
   }
   if (cleanPart(reg.email) && normalizeEmail(reg.email) !== normalizeEmail(record.email)) {
-    add('email', reg.email, record.email ?? '', !cleanPart(record.email))
+    add('email', reg.email, record.email ?? '', birthdayProven && !cleanPart(record.email))
   }
   const birthday = birthdayToWrite(reg, record.birthday)
   if (birthday) add('birthday', birthday, record.birthday ?? '', !record.birthday)
@@ -290,21 +294,24 @@ export interface DeviceCheckin {
   id: string
   session_id: string
   match_status: string
+  raw_name: string | null
 }
 
 /**
- * Which check-ins of a phone move to the member. One per service: a service the
- * member already has (or gets from an earlier row) folds the row as a
- * duplicate. Rows staff ignored stay as they are.
+ * Which check-ins of a phone move to the member: only rows under the
+ * registrant's name. One per service: a service the member already has (or
+ * gets from an earlier row) folds the row as a duplicate. Rows staff ignored
+ * and rows of other names stay as they are.
  */
 export function planAttendanceMoves(
   rows: readonly DeviceCheckin[],
   memberSessionIds: ReadonlySet<string>,
+  registrant: Pick<MemberRegistration, 'first_name' | 'last_name'>,
 ): { link: string[]; duplicate: string[] } {
   const taken = new Set(memberSessionIds)
   const link: string[] = []
   const duplicate: string[] = []
-  for (const row of rows) {
+  for (const row of checkInsOfRegistrant(rows, registrant.first_name, registrant.last_name)) {
     if (row.match_status === 'ignored') continue
     if (taken.has(row.session_id)) duplicate.push(row.id)
     else {
@@ -320,6 +327,18 @@ export function canSendLogin(
   hasAccount: boolean,
 ): boolean {
   return reg.status === 'linked' && Boolean(reg.matched_member_id) && !hasAccount
+}
+
+/** A login email goes only to the address on the member record. */
+export function loginSendError(
+  addresses: readonly (string | null | undefined)[],
+  recordEmail: string | null | undefined,
+  phoneRemoved: boolean,
+): string | null {
+  if (phoneRemoved) return 'Phone removed. Review the registration first.'
+  const record = normalizeEmail(recordEmail)
+  const proven = record !== null && addresses.every((a) => normalizeEmail(a) === record)
+  return proven ? null : 'Email address not on the record. Save it on the record first.'
 }
 
 /** The account linked to a member record, as far as a login email goes. */

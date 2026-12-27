@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import {
   buildLinkPlan,
   canSendLogin,
+  loginSendError,
   defaultTicks,
   disciplerPrefill,
   rankDisciplers,
@@ -90,12 +91,22 @@ describe('fieldDiffs', () => {
     expect(fields(reg({ discipler_name: null }), record())).toEqual([])
   })
 
+  it('leaves mobile and email unticked without a birthday proof', () => {
+    const unticked = (birthday: string | null) =>
+      fieldDiffs(reg(), record({ ...empty, birthday }), names)
+        .filter((d) => ['phone', 'email'].includes(d.field))
+        .map((d) => d.defaultTicked)
+    expect(unticked(null)).toEqual([false, false])
+    expect(unticked('1985-03-05')).toEqual([false, false])
+    expect(unticked('1990-03-05')).toEqual([true, true])
+  })
+
   it('ticks by default only fields empty on the record', () => {
     const diffs = fieldDiffs(reg(), record(empty), names)
     expect(diffs.map((d) => d.field)).toEqual([
       'phone', 'email', 'birthday', 'satellite', 'cellGroup', 'discipler', 'ministries', 'yearJoined',
     ])
-    expect(diffs.filter((d) => d.field !== 'discipler').every((d) => d.defaultTicked)).toBe(true)
+    expect(diffs.filter((d) => !['discipler', 'phone', 'email'].includes(d.field)).every((d) => d.defaultTicked)).toBe(true)
     // The discipler needs a picked record first.
     expect(diffs.find((d) => d.field === 'discipler')?.defaultTicked).toBe(false)
   })
@@ -239,15 +250,24 @@ describe('defaultTicks', () => {
 })
 
 describe('planAttendanceMoves', () => {
+  it('leaves rows of another name untouched', () => {
+    const rows = [
+      { id: 'a', session_id: 's1', match_status: 'pending', raw_name: 'Other Person' },
+      { id: 'b', session_id: 's2', match_status: 'pending', raw_name: 'Testa Sample' },
+    ]
+    expect(planAttendanceMoves(rows, new Set(['s1']), reg())).toEqual({ link: ['b'], duplicate: [] })
+  })
+
   it('links one record per session and folds the rest', () => {
     const plan = planAttendanceMoves(
       [
-        { id: 'a', session_id: 's1', match_status: 'pending' },
-        { id: 'b', session_id: 's2', match_status: 'pending' },
-        { id: 'c', session_id: 's2', match_status: 'pending' },
-        { id: 'd', session_id: 's3', match_status: 'ignored' },
+        { id: 'a', session_id: 's1', match_status: 'pending', raw_name: 'Testa Sample' },
+        { id: 'b', session_id: 's2', match_status: 'pending', raw_name: 'Testa Sample' },
+        { id: 'c', session_id: 's2', match_status: 'pending', raw_name: 'Testa Sample' },
+        { id: 'd', session_id: 's3', match_status: 'ignored', raw_name: 'Testa Sample' },
       ],
       new Set(['s1']),
+      reg(),
     )
     expect(plan).toEqual({ link: ['b'], duplicate: ['a', 'c'] })
   })
@@ -260,5 +280,22 @@ describe('canSendLogin', () => {
     expect(canSendLogin(linked, true)).toBe(false)
     expect(canSendLogin({ status: 'pending', matched_member_id: null }, false)).toBe(false)
     expect(canSendLogin({ status: 'linked', matched_member_id: null }, false)).toBe(false)
+  })
+})
+
+describe('loginSendError', () => {
+  const refused = 'Email address not on the record. Save it on the record first.'
+
+  it('allows only the address on the record', () => {
+    expect(loginSendError(['Testa@example.com'], 'testa@example.com', false)).toBeNull()
+    expect(loginSendError(['testa@example.com'], null, false)).toBe(refused)
+    expect(loginSendError(['testa@example.com', 'old@example.com'], 'testa@example.com', false)).toBe(refused)
+    expect(loginSendError([null], null, false)).toBe(refused)
+  })
+
+  it('refuses a removed phone', () => {
+    expect(loginSendError(['testa@example.com'], 'testa@example.com', true)).toBe(
+      'Phone removed. Review the registration first.',
+    )
   })
 })

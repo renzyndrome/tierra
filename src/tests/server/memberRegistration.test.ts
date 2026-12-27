@@ -124,14 +124,20 @@ describe('publicCheckIn with a phone key', () => {
     expect(db.rows('attendance_records')).toHaveLength(1)
   })
 
-  it('refuses one tap from an unlinked phone', async () => {
+  it('refuses one tap from an unknown phone and saves no phone', async () => {
     await expect(checkIn({ oneTap: true })).rejects.toThrow('Phone not recognised.')
+    await expect(state()).resolves.toEqual({ state: 'new' })
+    expect(db.rows('member_devices')).toHaveLength(0)
   })
 })
 
 describe('submitRegistration', () => {
-  it('links one proven record and its earlier check-ins', async () => {
+  it('links one proven record and only the earlier check-ins under the name', async () => {
     await checkIn({ name: 'Somebody Typed' })
+    db.rows('attendance_records').push({
+      id: uuid(70), session_id: uuid(71), device_id: db.rows('member_devices')[0].id,
+      member_id: null, match_status: 'pending', raw_name: 'Testa Sample',
+    })
     await expect(register()).resolves.toEqual({ status: 'linked' })
     expect(db.rows('member_registrations')[0]).toMatchObject({
       status: 'linked',
@@ -140,7 +146,8 @@ describe('submitRegistration', () => {
       session_id: SESSION,
     })
     expect(db.rows('member_devices')[0].member_id).toBe(MEMBER)
-    expect(db.rows('attendance_records')[0]).toMatchObject({ member_id: MEMBER, match_status: 'confirmed' })
+    expect(db.rows('attendance_records')[0]).toMatchObject({ member_id: null, match_status: 'pending' })
+    expect(db.rows('attendance_records')[1]).toMatchObject({ member_id: MEMBER, match_status: 'confirmed' })
   })
 
   it('stays pending without a proof and answers with the status only', async () => {
@@ -172,10 +179,44 @@ describe('submitRegistration', () => {
     await expect(register()).resolves.toEqual({ status: 'pending' })
   })
 
-  it('links a second phone to a record already linked by the first', async () => {
+  it('sends a second phone of a linked record to review', async () => {
     await register()
+    await expect(register({}, OTHER_KEY)).resolves.toEqual({ status: 'pending' })
+    expect(db.rows('member_devices').map((d) => d.member_id)).toEqual([MEMBER, null])
+  })
+
+  it('links a second phone once the first is removed', async () => {
+    await register()
+    db.rows('member_devices')[0].revoked_at = new Date().toISOString()
     await expect(register({}, OTHER_KEY)).resolves.toEqual({ status: 'linked' })
-    expect(db.rows('member_devices').map((d) => d.member_id)).toEqual([MEMBER, MEMBER])
+  })
+
+  it('sends a record with an account to review', async () => {
+    db.rows('user_profiles').push({ id: uuid(40), member_id: MEMBER })
+    await expect(register()).resolves.toEqual({ status: 'pending' })
+    expect(db.rows('member_devices')[0].member_id).toBeNull()
+  })
+
+  it('stops auto-linking a record after repeated attempts from other phones', async () => {
+    await register({ birthdayDay: 1 }, 'c'.repeat(43))
+    await register({ birthdayDay: 2 }, 'd'.repeat(43))
+    await expect(register()).resolves.toEqual({ status: 'pending' })
+  })
+
+  it('closes a service at the registration cap', async () => {
+    for (let i = 0; i < 150; i++) {
+      db.rows('member_registrations').push({ id: uuid(200 + i), session_id: SESSION, created_at: new Date().toISOString() })
+    }
+    await expect(register()).rejects.toThrow('Registration closed for this service. Retry later.')
+    expect(db.rows('member_devices')).toHaveLength(0)
+  })
+
+  it('stays pending when the phone was linked in the meantime', async () => {
+    const claimed = uuid(41)
+    db.rows('member_devices').push({ id: uuid(42), key_hash: await hashDeviceKey(KEY), member_id: null, revoked_at: null })
+    db.after('member_registrations', 'insert', () => (db.rows('member_devices')[0].member_id = claimed))
+    await expect(register()).resolves.toEqual({ status: 'pending' })
+    expect(db.rows('member_devices')[0].member_id).toBe(claimed)
   })
 
   it('refuses a linked phone, a second pending form and a fourth attempt', async () => {
@@ -203,6 +244,11 @@ describe('submitRegistration', () => {
 })
 
 describe('getRegistrationOptions', () => {
+  it('refuses a closed service', async () => {
+    db.rows('service_sessions')[0].is_open = false
+    await expect(getRegistrationOptions({ data: { qrToken: 't' } })).rejects.toThrow('Check-in for this service is closed.')
+  })
+
   it('returns only ids and names', async () => {
     await expect(getRegistrationOptions({ data: { qrToken: 't' } })).resolves.toEqual({
       satellites: [{ id: SATELLITE, name: 'Site A', circles: [{ id: CIRCLE, name: 'Circle A' }] }],

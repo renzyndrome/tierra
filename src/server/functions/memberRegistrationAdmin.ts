@@ -34,6 +34,7 @@ import {
   LOGIN_LIMIT_REACHED,
   RECORD_HAS_ACCOUNT,
   buildLinkPlan,
+  loginSendError,
   loginState,
   type LoginState,
   canSendLogin,
@@ -49,6 +50,7 @@ import {
   type NameLookups,
   type RegistrationFieldDiff,
 } from '../../lib/registrationReview'
+import { PHONE_ALREADY_LINKED, phoneLinkFilter } from '../../lib/registration'
 import type {
   MemberDevice,
   MemberRegistration,
@@ -307,13 +309,31 @@ async function createMemberLogin(admin: AdminClient, email: string, memberId: st
   return { email, link }
 }
 
+/** The address must be on the record, and the registering phone not removed. */
+async function assertLoginAllowed(admin: AdminClient, reg: MemberRegistration, memberId: string, sendTo: string) {
+  const [member, device] = await Promise.all([
+    admin.from('members').select('email').eq('id', memberId).maybeSingle(),
+    reg.device_id
+      ? admin.from('member_devices' as 'members').select('revoked_at').eq('id', reg.device_id).maybeSingle()
+      : Promise.resolve({ data: null, error: null }),
+  ])
+  if (member.error || device.error) fail(LOGIN_FAILED, member.error ?? device.error)
+  const refusal = loginSendError(
+    [reg.email, sendTo],
+    (member.data as unknown as { email: string | null } | null)?.email,
+    Boolean((device.data as unknown as { revoked_at: string | null } | null)?.revoked_at),
+  )
+  if (refusal) throw new Error(refusal)
+}
+
 /** Fresh link for a member account that has never signed in. */
-async function renewMemberLogin(admin: AdminClient, account: AccountRow, callerId: string) {
+async function renewMemberLogin(admin: AdminClient, account: AccountRow, reg: MemberRegistration, callerId: string) {
   const user = await authUser(admin, account.id, LOGIN_FAILED)
   if (user.last_sign_in_at || account.last_login_at) throw new Error(LOGIN_ACTIVE)
   if (account.role !== 'member' || account.is_active === false) throw new Error(RECORD_HAS_ACCOUNT)
   const email = normalizeEmail(user.email)
   if (!email) fail(LOGIN_FAILED, 'account without email')
+  await assertLoginAllowed(admin, reg, account.member_id, email)
   await assertLoginLimit(admin, email)
 
   const { link } = await setPasswordLink(admin, 'recovery', email)
@@ -563,11 +583,17 @@ async function addMinistry(admin: AdminClient, memberId: string, ministryId: str
  * Move the phone's unlinked check-ins to the member, with the values
  * confirmMatch writes. Returns false when a row was not moved.
  */
-async function moveCheckins(admin: AdminClient, deviceId: string, memberId: string, userId: string) {
+async function moveCheckins(
+  admin: AdminClient,
+  reg: MemberRegistration,
+  deviceId: string,
+  memberId: string,
+  userId: string,
+) {
   const [deviceRes, memberRes] = await Promise.all([
     admin
       .from('attendance_records' as 'members')
-      .select('id, session_id, match_status')
+      .select('id, session_id, match_status, raw_name')
       .eq('device_id' as 'id', deviceId)
       .is('member_id' as 'id', null),
     fetchAllPages((from, to) =>
@@ -586,6 +612,7 @@ async function moveCheckins(admin: AdminClient, deviceId: string, memberId: stri
   const plan = planAttendanceMoves(
     (deviceRes.data ?? []) as unknown as DeviceCheckin[],
     new Set((memberRes.rows as unknown as { session_id: string }[]).map((r) => r.session_id)),
+    reg,
   )
 
   let ok = true
@@ -624,15 +651,21 @@ async function completeLink(
   const notes: string[] = []
 
   if (reg.device_id) {
-    const { error } = await admin
+    const { data: claimed, error } = await admin
       .from('member_devices' as 'members')
       .update({ member_id: memberId } as never)
       .eq('id', reg.device_id)
+      .or(phoneLinkFilter(memberId))
+      .select('id')
     if (error) {
       await reopen(admin, reg)
       fail(LINK_FAILED, error)
     }
-    if (!(await moveCheckins(admin, reg.device_id, memberId, userId))) notes.push('Some check-ins not moved.')
+    if ((claimed ?? []).length !== 1) {
+      await reopen(admin, reg)
+      throw new Error(PHONE_ALREADY_LINKED)
+    }
+    if (!(await moveCheckins(admin, reg, reg.device_id, memberId, userId))) notes.push('Some check-ins not moved.')
   }
 
   let enrollFailed = false
@@ -688,6 +721,19 @@ async function assertDiscipler(admin: AdminClient, disciplerId: string) {
   if (!data) throw new Error('Discipler record not found.')
 }
 
+/** Refuse before any write when the phone is on another record. */
+async function assertPhoneFree(admin: AdminClient, deviceId: string | null, memberId: string | null) {
+  if (!deviceId) return
+  const { data, error } = await admin
+    .from('member_devices' as 'members')
+    .select('member_id')
+    .eq('id', deviceId)
+    .maybeSingle()
+  if (error) fail(LINK_FAILED, error)
+  const linked = (data as unknown as { member_id: string | null } | null)?.member_id
+  if (linked && linked !== memberId) throw new Error(PHONE_ALREADY_LINKED)
+}
+
 export const linkRegistration = createServerFn({ method: 'POST' })
   .inputValidator(
     (input: {
@@ -715,6 +761,7 @@ export const linkRegistration = createServerFn({ method: 'POST' })
     if (data.disciplerId === data.memberId) throw new Error(DISCIPLER_IS_SELF)
     const plan = buildLinkPlan(reg, record, data.fields, data.disciplerId ?? null)
     if (plan.patch.discipler_id) await assertDiscipler(admin, plan.patch.discipler_id)
+    await assertPhoneFree(admin, reg.device_id, data.memberId)
 
     await resolvePending(admin, reg.id, {
       status: 'linked',
@@ -749,6 +796,7 @@ export const createMemberFromRegistration = createServerFn({ method: 'POST' })
     const admin = createServerAdminClient()
     const reg = await loadPending(admin, data.registrationId)
     if (data.disciplerId) await assertDiscipler(admin, data.disciplerId)
+    await assertPhoneFree(admin, reg.device_id, null)
 
     // Claimed before the insert, so a concurrent decision creates no record.
     await resolvePending(admin, reg.id, { status: 'linked', matched_member_id: null, resolved_by: caller.userId })
@@ -827,11 +875,12 @@ export const sendRegistrationLogin = createServerFn({ method: 'POST' })
     let login: { email: string; link: string | null }
     if (data.resend) {
       if (!account) throw new Error('Login not sent. Reload the list.')
-      login = await renewMemberLogin(admin, account, caller.userId)
+      login = await renewMemberLogin(admin, account, reg, caller.userId)
     } else {
       if (account) throw new Error(RECORD_HAS_ACCOUNT)
       const email = normalizeEmail(reg.email)
       if (!email) throw new Error('Email address invalid.')
+      await assertLoginAllowed(admin, reg, memberId, email)
       login = await createMemberLogin(admin, email, memberId, caller.userId)
     }
 

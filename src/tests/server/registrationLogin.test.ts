@@ -31,7 +31,8 @@ const seed = (extra: Record<string, unknown> = {}) =>
           email: EMAIL, ministry_ids: [], created_at: '2026-01-01T00:00:00Z', ...extra,
         },
       ],
-      members: [{ id: MEMBER, name: 'Testa Sample', is_archived: false }],
+      members: [{ id: MEMBER, name: 'Testa Sample', email: EMAIL, is_archived: false }],
+      member_devices: [{ id: uuid(3), revoked_at: null }],
       user_invitations: [],
     },
     { defaults: { user_invitations: () => ({ created_at: new Date().toISOString() }) } },
@@ -150,8 +151,25 @@ describe('sendRegistrationLogin', () => {
     expect(send).not.toHaveBeenCalled()
   })
 
+  it.each([false, true])('refuses an address not on the record (resend %s)', async (resend) => {
+    seed({ email: 'typed@example.com' })
+    if (resend) existingAccount()
+    const { accessToken } = signIn({ role: 'admin' })
+    await expect(run(accessToken, resend)).rejects.toThrow('Email address not on the record.')
+    expect(generateLink).not.toHaveBeenCalled()
+  })
+
+  it.each([false, true])('refuses a removed phone (resend %s)', async (resend) => {
+    seed({ device_id: uuid(3) })
+    db.rows('member_devices')[0].revoked_at = new Date().toISOString()
+    if (resend) existingAccount()
+    const { accessToken } = signIn({ role: 'admin' })
+    await expect(run(accessToken, resend)).rejects.toThrow('Phone removed. Review the registration first.')
+    expect(generateLink).not.toHaveBeenCalled()
+  })
+
   it('resends a fresh link to the account address', async () => {
-    seed({ email: 'changed@example.com' })
+    seed()
     existingAccount()
     const { accessToken } = signIn({ role: 'admin' })
     await expect(run(accessToken, true)).resolves.toMatchObject({ emailed: true })

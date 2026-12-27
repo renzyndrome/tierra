@@ -14,10 +14,14 @@ import { DEVICE_KEY_PATTERN, hashDeviceKey } from '../../lib/deviceKey'
 import { fetchAllPages } from '../../lib/fetchAllPages'
 import { acceptsQrCheckin } from '../../lib/sessionSchedule'
 import {
+  autoLinkHeld,
+  checkInsOfRegistrant,
   firstNameOf,
+  phoneLinkFilter,
   pickAutoLink,
   registrationLimitError,
   registrationSchema,
+  registrationSessionError,
   topRegistrationScore,
   type PhoneState,
   type RegistrationInput,
@@ -47,10 +51,15 @@ async function findDevice(db: SupabaseClient, keyHash: string): Promise<MemberDe
 }
 
 /**
- * The device row for a phone key, created on first use. Null for a missing,
- * malformed or revoked key, or a failed read: a check-in never depends on it.
+ * The device row for a phone key, created on first use unless create is false.
+ * Null for a missing, malformed or revoked key, or a failed read: a check-in
+ * never depends on it.
  */
-export async function touchDevice(client: unknown, key: string | null | undefined): Promise<MemberDevice | null> {
+export async function touchDevice(
+  client: unknown,
+  key: string | null | undefined,
+  { create = true }: { create?: boolean } = {},
+): Promise<MemberDevice | null> {
   if (!key || !DEVICE_KEY_PATTERN.test(key)) return null
   const db = client as SupabaseClient
   try {
@@ -58,6 +67,7 @@ export async function touchDevice(client: unknown, key: string | null | undefine
     const now = new Date().toISOString()
     let device = await findDevice(db, keyHash)
     if (!device) {
+      if (!create) return null
       const { data, error } = await db
         .from('member_devices')
         .insert({ key_hash: keyHash, last_seen_at: now })
@@ -134,7 +144,9 @@ export const getRegistrationOptions = createServerFn({ method: 'POST' })
   .inputValidator((input: { qrToken: string }) => z.object({ qrToken: z.string().min(1) }).parse(input))
   .handler(async ({ data }): Promise<RegistrationOptions> => {
     const db = adminDb()
-    await findSession(db, data.qrToken)
+    if (!acceptsQrCheckin(await findSession(db, data.qrToken))) {
+      throw new Error('Check-in for this service is closed.')
+    }
     const [satellites, circles, ministries] = await Promise.all([
       db.from('satellites').select('id, name').eq('is_active', true).order('name'),
       db.from('cell_groups').select('id, name, satellite_id').eq('is_active', true).eq('is_team', false).order('name'),
@@ -191,10 +203,15 @@ async function checkChoices(
 
 // Earlier unlinked check-ins of this phone become the member's. A session that
 // already holds the member keeps its extra row for staff review.
-async function linkEarlierCheckIns(db: SupabaseClient, deviceId: string, memberId: string): Promise<void> {
+async function linkEarlierCheckIns(
+  db: SupabaseClient,
+  deviceId: string,
+  memberId: string,
+  { firstName, lastName }: { firstName: string; lastName: string },
+): Promise<void> {
   const { data: rows, error } = await db
     .from('attendance_records')
-    .select('id')
+    .select('id, raw_name')
     .eq('device_id', deviceId)
     .is('member_id', null)
     .neq('match_status', 'ignored')
@@ -202,7 +219,8 @@ async function linkEarlierCheckIns(db: SupabaseClient, deviceId: string, memberI
     console.error('Error reading earlier check-ins:', error)
     return
   }
-  for (const row of rows ?? []) {
+  const own = checkInsOfRegistrant((rows ?? []) as { id: string; raw_name: string | null }[], firstName, lastName)
+  for (const row of own) {
     const { error: linkError } = await db
       .from('attendance_records')
       .update({ member_id: memberId, match_status: 'confirmed' })
@@ -210,6 +228,37 @@ async function linkEarlierCheckIns(db: SupabaseClient, deviceId: string, memberI
       .is('member_id', null)
     if (linkError && linkError.code !== '23505') console.error('Error linking earlier check-in:', linkError)
   }
+}
+
+const dayAgo = () => new Date(Date.now() - 24 * 60 * 60_000).toISOString()
+
+// Account, other phones and recent attempts on a passing record. A failed read
+// holds the registration for review.
+async function isHeld(db: SupabaseClient, match: RegistrationMember, deviceId: string): Promise<boolean> {
+  const since = dayAgo()
+  const [accounts, devices, recent] = await Promise.all([
+    db.from('user_profiles').select('id').eq('member_id', match.id).limit(1),
+    db.from('member_devices').select('id').eq('member_id', match.id).is('revoked_at', null).neq('id', deviceId).limit(1),
+    fetchAllPages<{ first_name: string; last_name: string }>((from, to) =>
+      db
+        .from('member_registrations')
+        .select('first_name, last_name')
+        .gte('created_at', since)
+        .order('id')
+        .range(from, to),
+    ),
+  ])
+  const error = accounts.error ?? devices.error ?? recent.error
+  if (error) {
+    console.error('Error checking the matched record:', error)
+    return true
+  }
+  return autoLinkHeld({
+    match,
+    hasAccount: (accounts.data ?? []).length > 0,
+    otherDevices: (devices.data ?? []).length,
+    recentNames: recent.rows.map((r) => ({ firstName: r.first_name, lastName: r.last_name })),
+  })
 }
 
 // Score a saved registration and link it when the rules allow.
@@ -222,7 +271,7 @@ async function autoLink(
   const { rows: members, error } = await fetchAllPages<RegistrationMember>((from, to) =>
     db
       .from('members')
-      .select('id, name, email, phone, birthday, satellite_id, is_archived')
+      .select('id, name, first_name, last_name, email, phone, birthday, satellite_id, is_archived')
       .order('id')
       .range(from, to) as unknown as PromiseLike<{ data: RegistrationMember[] | null; error: unknown }>,
   )
@@ -242,13 +291,15 @@ async function autoLink(
   const match = pickAutoLink(form, members)
   const now = new Date().toISOString()
 
-  if (match) {
-    const { error: deviceError } = await db
+  if (match && !(await isHeld(db, match, deviceId))) {
+    const { data: claimed, error: deviceError } = await db
       .from('member_devices')
       .update({ member_id: match.id })
       .eq('id', deviceId)
-    if (!deviceError) {
-      await linkEarlierCheckIns(db, deviceId, match.id)
+      .or(phoneLinkFilter(match.id))
+      .select('id')
+    if (!deviceError && claimed?.length) {
+      await linkEarlierCheckIns(db, deviceId, match.id, form)
       const { error: linkError } = await db
         .from('member_registrations')
         .update({
@@ -263,7 +314,7 @@ async function autoLink(
       if (linkError) console.error('Error marking registration linked:', linkError)
       return 'linked'
     }
-    console.error('Error linking device:', deviceError)
+    console.error('Error linking device:', deviceError ?? 'phone already linked')
   }
 
   const { error: scoreError } = await db
@@ -291,6 +342,19 @@ export const submitRegistration = createServerFn({ method: 'POST' })
     const { form } = data
     const ministryIds = [...new Set(form.ministryIds)]
     await checkChoices(db, { ...form, ministryIds })
+
+    // Checked before the phone is saved, so a closed cap writes nothing.
+    const { count, error: countError } = await db
+      .from('member_registrations')
+      .select('id', { count: 'exact', head: true })
+      .eq('session_id', session.id)
+      .gte('created_at', dayAgo())
+    if (countError) {
+      console.error('Error counting registrations:', countError)
+      throw new Error('Registration failed. Retry.')
+    }
+    const closed = registrationSessionError(count ?? 0)
+    if (closed) throw new Error(closed)
 
     const device = await touchDevice(db, data.deviceKey)
     if (!device) throw new Error('Registration failed. Reload the page.')

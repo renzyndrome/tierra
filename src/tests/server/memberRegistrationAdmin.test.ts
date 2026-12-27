@@ -31,8 +31,8 @@ const seed = (status = 'pending') =>
     members: [{ id: MEMBER, name: 'Testa Sample', phone: null, email: null, discipler_id: null, is_archived: false }],
     member_devices: [{ id: DEVICE, member_id: null, revoked_at: null }],
     attendance_records: [
-      { id: uuid(10), session_id: uuid(20), device_id: DEVICE, member_id: null, match_status: 'pending' },
-      { id: uuid(11), session_id: uuid(21), device_id: DEVICE, member_id: null, match_status: 'pending' },
+      { id: uuid(10), session_id: uuid(20), device_id: DEVICE, member_id: null, match_status: 'pending', raw_name: 'Testa Sample' },
+      { id: uuid(11), session_id: uuid(21), device_id: DEVICE, member_id: null, match_status: 'pending', raw_name: 'Testa Sample' },
       { id: uuid(12), session_id: uuid(21), device_id: null, member_id: MEMBER, match_status: 'confirmed' },
     ],
   })
@@ -73,6 +73,33 @@ describe('linkRegistration', () => {
       member_id: MEMBER, match_status: 'confirmed', matched_by: userId,
     })
     expect(row('attendance_records', uuid(11))).toMatchObject({ member_id: null, match_status: 'ignored' })
+  })
+
+  it('leaves check-ins of another name untouched', async () => {
+    seed()
+    for (const r of db.rows('attendance_records').slice(0, 2)) r.raw_name = 'Other Person'
+    const { accessToken } = signIn({ role: 'admin' })
+    await link(accessToken)
+    for (const id of [uuid(10), uuid(11)]) {
+      expect(row('attendance_records', id)).toMatchObject({ member_id: null, match_status: 'pending' })
+    }
+  })
+
+  it('refuses a phone linked to another record, with no writes', async () => {
+    seed()
+    db.rows('member_devices')[0].member_id = uuid(90)
+    const { accessToken } = signIn({ role: 'admin' })
+    await expect(link(accessToken, ['phone'])).rejects.toThrow('Phone already linked. Reload the list.')
+    expect(db.writes()).toEqual([])
+  })
+
+  it('returns to the queue when the phone is linked in the meantime', async () => {
+    seed()
+    db.after('member_registrations', 'update', () => (db.rows('member_devices')[0].member_id = uuid(90)))
+    const { accessToken } = signIn({ role: 'admin' })
+    await expect(link(accessToken)).rejects.toThrow('Phone already linked. Reload the list.')
+    expect(row('member_registrations', REG).status).toBe('pending')
+    expect(row('member_devices', DEVICE).member_id).toBe(uuid(90))
   })
 
   it('returns the registration to the queue when the record write fails', async () => {

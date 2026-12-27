@@ -2,11 +2,15 @@
 
 import { z } from 'zod'
 import { CLAIM_SHOW_THRESHOLD, scoreClaimCandidate, type ClaimCandidateMember } from './memberClaim'
-import { AUTO_MATCH_CONFIDENCE, nameMatchConfidence, normalizeEmail, normalizePhone } from './nameMatch'
+import { AUTO_MATCH_CONFIDENCE, nameMatchConfidence, normalizeEmail, normalizeName, normalizePhone } from './nameMatch'
+import { cleanPart, guessNameParts } from './nameParts'
 import type { RegistrationStatus } from './registrationTypes'
 import { churchToday } from './sessionSchedule'
 
 export const REGISTRATIONS_PER_DAY = 3
+export const AUTO_LINK_ATTEMPTS_PER_DAY = 3
+export const SESSION_REGISTRATIONS_PER_DAY = 150
+export const PHONE_ALREADY_LINKED = 'Phone already linked. Reload the list.'
 
 /** What a phone is to the server, as the check-in page sees it. */
 export type PhoneState = 'new' | 'pending' | 'linked' | 'revoked' | 'unavailable'
@@ -137,6 +141,8 @@ export type RegistrationInput = z.input<typeof registrationSchema>
 export type Registration = z.output<typeof registrationSchema>
 
 export interface RegistrationMember extends ClaimCandidateMember {
+  first_name?: string | null
+  last_name?: string | null
   is_archived: boolean | null
 }
 
@@ -144,17 +150,71 @@ const fullName = (r: Pick<Registration, 'firstName' | 'lastName'>) => `${r.first
 
 const birthdayOf = (r: Registration) => isoDate(r.birthYear, r.birthdayMonth, r.birthdayDay)
 
-/** A confident name plus at least one proof equal to the record. */
+type TypedName = Pick<Registration, 'firstName' | 'lastName'>
+type RecordName = Pick<RegistrationMember, 'name' | 'first_name' | 'last_name'>
+
+// Every typed word must be on the record, so added names never pass.
+function partMatches(typed: string, actual: string | null): boolean {
+  const words = new Set(normalizeName(actual).split(' '))
+  return (
+    nameMatchConfidence(typed, actual) >= AUTO_MATCH_CONFIDENCE &&
+    normalizeName(typed).split(' ').every((w) => words.has(w))
+  )
+}
+
+/** First and last name each match the record on their own. */
+export function namesMatch(typed: TypedName, member: RecordName): boolean {
+  const split = guessNameParts(member.name)
+  return (
+    partMatches(typed.firstName, cleanPart(member.first_name) ?? split.first_name) &&
+    partMatches(typed.lastName, cleanPart(member.last_name) ?? split.last_name)
+  )
+}
+
+/** Name and full birthday equal, plus a contact when the record has one. */
 export function passesAutoLink(r: Registration, member: RegistrationMember): boolean {
-  if (nameMatchConfidence(fullName(r), member.name) < AUTO_MATCH_CONFIDENCE) return false
+  if (!namesMatch(r, member)) return false
+  if (member.birthday?.slice(0, 10) !== birthdayOf(r)) return false
+  if (!cleanPart(member.phone) && !cleanPart(member.email)) return true
   const phone = normalizePhone(r.phone)
   const email = normalizeEmail(r.email)
   return (
-    member.birthday?.slice(0, 10) === birthdayOf(r) ||
     (phone !== null && normalizePhone(member.phone) === phone) ||
     (email !== null && normalizeEmail(member.email) === email)
   )
 }
+
+/**
+ * Whether a passing record still goes to review: it has an account or another
+ * phone, or too many recent forms carried its name (any phone).
+ */
+export function autoLinkHeld(args: {
+  match: RecordName
+  hasAccount: boolean
+  otherDevices: number
+  recentNames: readonly TypedName[]
+}): boolean {
+  const attempts = args.recentNames.filter((n) => namesMatch(n, args.match)).length
+  return args.hasAccount || args.otherDevices > 0 || attempts >= AUTO_LINK_ATTEMPTS_PER_DAY
+}
+
+/** Why a service takes no further registration today, or null. */
+export function registrationSessionError(today: number): string | null {
+  return today >= SESSION_REGISTRATIONS_PER_DAY ? 'Registration closed for this service. Retry later.' : null
+}
+
+/** The check-ins of a shared phone that carry the registrant's name. */
+export function checkInsOfRegistrant<T extends { raw_name: string | null }>(
+  rows: readonly T[],
+  firstName: string,
+  lastName: string,
+): T[] {
+  const name = `${firstName} ${lastName}`
+  return rows.filter((row) => nameMatchConfidence(row.raw_name, name) >= AUTO_MATCH_CONFIDENCE)
+}
+
+/** PostgREST or() filter: the phone is unlinked or already on this member. */
+export const phoneLinkFilter = (memberId: string) => `member_id.is.null,member_id.eq.${memberId}`
 
 /** The only record that passes, when it is not archived. */
 export function pickAutoLink<M extends RegistrationMember>(r: Registration, members: readonly M[]): M | null {

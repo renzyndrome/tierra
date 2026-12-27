@@ -752,7 +752,7 @@ export const publicCheckIn = createServerFn({ method: 'POST' })
 
     // Remembered phone: the member comes from the device row, never the client.
     if (data.oneTap) {
-      const device = await touchDevice(admin, data.deviceKey)
+      const device = await touchDevice(admin, data.deviceKey, { create: false })
       const firstName = device?.member_id ? await memberFirstName(admin, device.member_id) : null
       if (!device?.member_id || !firstName) throw new Error('Phone not recognised. Reload the page.')
       const own = await linkCheckIn(admin, {
@@ -795,7 +795,7 @@ export const publicCheckIn = createServerFn({ method: 'POST' })
         rawName: null,
         rawPhone: null,
         isFirstTimer: false,
-        deviceId: (await touchDevice(admin, data.deviceKey))?.id,
+        deviceId: (await touchDevice(admin, data.deviceKey, { create: false }))?.id,
       })
       return withWord({ ...own, recordId: '' })
     }

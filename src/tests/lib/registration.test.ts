@@ -8,6 +8,11 @@ import {
   checkInAnswers,
   showSetupCard,
   firstNameOf,
+  namesMatch,
+  autoLinkHeld,
+  registrationSessionError,
+  checkInsOfRegistrant,
+  phoneLinkFilter,
   type RegistrationMember,
 } from '../../lib/registration'
 
@@ -98,12 +103,26 @@ describe('auto-link rules', () => {
     expect(passesAutoLink(submission, member())).toBe(false)
   })
 
+  it('passes on name plus birthday when the record has no contact', () => {
+    expect(passesAutoLink(submission, member({ birthday: '1990-03-14' }))).toBe(true)
+  })
+
   it.each([
-    ['birthday', { birthday: '1990-03-14' }],
     ['phone', { phone: '+63 917 000 0001' }],
     ['email', { email: 'TESTA@example.com' }],
-  ])('passes on name plus %s', (_, over) => {
-    expect(passesAutoLink(submission, member(over))).toBe(true)
+  ])('does not pass on name plus %s alone', (_, over) => {
+    expect(passesAutoLink(submission, member(over))).toBe(false)
+  })
+
+  it.each([
+    [{ phone: '+63 917 000 0001' }, true],
+    [{ email: 'TESTA@example.com' }, true],
+    [{ phone: '09999999999', email: 'testa@example.com' }, true],
+    [{ phone: '09999999999' }, false],
+    [{ email: 'other@example.com' }, false],
+    [{ phone: '09999999999', email: 'other@example.com' }, false],
+  ])('needs a contact of the record to be equal: %o', (over, passes) => {
+    expect(passesAutoLink(submission, member({ birthday: '1990-03-14', ...over }))).toBe(passes)
   })
 
   it('needs the full birthday, year included', () => {
@@ -122,7 +141,7 @@ describe('auto-link rules', () => {
   })
 
   it('links nothing when two records pass', () => {
-    const records = [member({ birthday: '1990-03-14' }), member({ id: 'm2', phone: '09170000001' })]
+    const records = [member({ birthday: '1990-03-14' }), member({ id: 'm2', birthday: '1990-03-14' })]
     expect(pickAutoLink(submission, records)).toBeNull()
   })
 
@@ -175,5 +194,71 @@ describe('check-in page rules', () => {
   it('takes the stored first name, else the first word of the name', () => {
     expect(firstNameOf({ first_name: 'Mary Ann', name: 'Mary Ann Sample' })).toBe('Mary Ann')
     expect(firstNameOf({ first_name: null, name: ' Testa Sample' })).toBe('Testa')
+  })
+})
+
+describe('namesMatch', () => {
+  const typed = (firstName: string, lastName: string) => ({ firstName, lastName })
+  const record = { name: 'Testa Middle Sample', first_name: 'Testa', last_name: 'Sample' }
+
+  it('matches first and last separately', () => {
+    expect(namesMatch(typed('testa', 'SAMPLE'), record)).toBe(true)
+    expect(namesMatch(typed('Testa', 'Sample'), { name: 'Testa Sample' })).toBe(true)
+  })
+
+  it.each([
+    ['Sample', 'Sample'],
+    ['Other', 'Sample'],
+    ['Testa', 'Other'],
+    ['Testa Other Third', 'Sample'],
+    ['Testa', 'Sample Other Third'],
+  ])('refuses "%s" "%s"', (first, last) => {
+    expect(namesMatch(typed(first, last), record)).toBe(false)
+  })
+
+  it('refuses names added to a two-word first name', () => {
+    const two = { name: 'Testa Duo Sample', first_name: 'Testa Duo', last_name: 'Sample' }
+    expect(namesMatch(typed('Testa Duo', 'Sample'), two)).toBe(true)
+    expect(namesMatch(typed('Testa Duo Other Third', 'Sample'), two)).toBe(false)
+  })
+})
+
+describe('autoLinkHeld', () => {
+  const match = member({ name: 'Testa Sample' })
+  const same = { firstName: 'Testa', lastName: 'Sample' }
+  const free = { match, hasAccount: false, otherDevices: 0, recentNames: [same, same] }
+
+  it('holds a record with an account, another phone or three attempts', () => {
+    expect(autoLinkHeld(free)).toBe(false)
+    expect(autoLinkHeld({ ...free, hasAccount: true })).toBe(true)
+    expect(autoLinkHeld({ ...free, otherDevices: 1 })).toBe(true)
+    expect(autoLinkHeld({ ...free, recentNames: [same, same, same] })).toBe(true)
+    const other = { firstName: 'Other', lastName: 'Person' }
+    expect(autoLinkHeld({ ...free, recentNames: [same, same, other] })).toBe(false)
+  })
+})
+
+describe('registrationSessionError', () => {
+  it('closes a service at 150 registrations', () => {
+    expect(registrationSessionError(149)).toBeNull()
+    expect(registrationSessionError(150)).toBe('Registration closed for this service. Retry later.')
+  })
+})
+
+describe('checkInsOfRegistrant', () => {
+  it('keeps only rows under the registrant name', () => {
+    const rows = [
+      { id: 'a', raw_name: 'Testa Sample' },
+      { id: 'b', raw_name: 'Other Sample' },
+      { id: 'c', raw_name: null },
+      { id: 'd', raw_name: 'sample testa' },
+    ]
+    expect(checkInsOfRegistrant(rows, 'Testa', 'Sample').map((r) => r.id)).toEqual(['a', 'd'])
+  })
+})
+
+describe('phoneLinkFilter', () => {
+  it('allows an unlinked phone or the same member', () => {
+    expect(phoneLinkFilter('m1')).toBe('member_id.is.null,member_id.eq.m1')
   })
 })
