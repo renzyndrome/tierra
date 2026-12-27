@@ -53,20 +53,27 @@ the spam folder.
 
 ## Reviewing requests
 
-**Quest Circle** page, **Waiting for review** list. Confident matches link
-automatically and skip this list.
+**Quest Circle** page, **Waiting for review** list. A sign-up links
+automatically only when its email address equals the email on exactly one record
+with no account. It skips this list. Name matches alone always wait for review.
 
 Per request: the submitted details, then possible matches. Per match:
 
 - Match score, for example "85% match"
 - Match reasons: same email, name matches, same phone, in this circle
-- Giving on record, for telling similar names apart
+- Email and phone, partly hidden without member view access
+- Giving on record, shown only with finance view access
 
 Actions:
 
-- **Link record**: links the account to that record. The normal case.
+- **Link record**: links the account to that record. The normal case. A circle
+  leader can link only a record in that circle. Otherwise: "Record outside this
+  circle. Admin review required."
 - **Create new member**: new to the church, no record yet.
 - **Reject**: unknown person.
+
+Each request is decided once. "Claim already resolved. Reload the list.":
+another approver decided first.
 
 **Add to this circle as a disciple**: on by default. Adds the person to the
 circle. Sets the circle leader as discipler when none is set. Existing
@@ -74,9 +81,10 @@ discipler unchanged.
 
 Already in another circle, or walking with someone outside this circle:
 account linked, circle unchanged. Note shown, for example "Quest Circle not
-set. Already in <circle>. Remove from that circle first." Confident matches
+set. Already in <circle>. Remove from that circle first." Auto-linked sign-ups
 (Admin → **Member sign-ups** → **Auto-linked**) are linked only, with no
-circle. Add them on the circle page.
+circle. The **Quest Circle** page lists them under **Linked, not in circle**:
+tap **Add to circle**.
 
 Agapay follow-up queue: automatic. A linked person with a discipler joins that
 discipler's Agapay queue the moment the leader confirms. When that fails, the

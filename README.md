@@ -1,111 +1,69 @@
-# Quest Laguna Directory (Tierra)
+# Tierra: Quest Laguna church management
 
-Church directory and member management system for Quest Laguna's 10th Anniversary.
+Church management app for Quest Laguna.
 
-## Features
+## Modules
 
-- **Member Directory** - 300+ members with profiles, discipleship stages, and contact info
-- **Quest Circles** - Circle management with leaders, co-leaders, meeting schedules, and member assignments
-- **Ministries** - Ministry teams with department organization and volunteer tracking
-- **Satellites** - Multi-location satellite management with per-satellite member views
-- **Events** - Event creation with QR-based registration, attendance tracking, and live display
-- **Admin Dashboard** - Overview stats, charts, CRUD operations, and data management tools
-- **Auth System** - Supabase Auth with role-based access (Super Admin, Satellite Leader, Circle Leader, Member)
-- **AI Insights** - OpenAI-powered spiritual analysis and mentorship matching
+- **Directory**: members, Quest Circles, ministries, satellites, name review,
+  data check
+- **Service attendance**: QR and manual check-in, review queue, follow-up lists,
+  analytics, prophetic words
+- **Member registration and claims**: remembered phones, Quest Circle sign-up QR,
+  admin review
+- **Finances**: transactions (void, not delete), finance PIN, giving statements,
+  expense reports
+- **Inventory**: items, maintenance, borrow requests
+- **Accounts**: six roles with an editable permission matrix, email invites
 
-## Tech Stack
+Guides and developer notes: [`docs/`](./docs). Deployment:
+[`DEPLOY.md`](./DEPLOY.md).
 
-- **Framework:** [TanStack Start](https://tanstack.com/start) (React 19, SSR)
-- **Styling:** Tailwind CSS v4 + [shadcn/ui](https://ui.shadcn.com/)
-- **Database:** [Supabase](https://supabase.com/) (PostgreSQL + Realtime + Auth)
-- **Charts:** Recharts
-- **AI:** OpenAI API (GPT-4o)
-- **Validation:** Zod
-- **QR Code:** qrcode.react
-- **Testing:** Vitest
+## Stack
 
-## Getting Started
+TanStack Start (React 19), Supabase (Postgres, Auth, Storage), Tailwind CSS v4
+with shadcn/ui, Zod, Recharts, Vitest, Playwright.
 
-### Prerequisites
+## Setup
 
-- Node.js 20+
-- pnpm
-
-### Setup
+Node 22 and pnpm.
 
 ```bash
 pnpm install
-```
-
-Create a `.env` file:
-
-```env
-VITE_SUPABASE_URL=your_supabase_project_url
-VITE_SUPABASE_ANON_KEY=your_supabase_anon_key
-SUPABASE_SERVICE_ROLE_KEY=your_service_role_key
-OPENAI_API_KEY=your_openai_api_key
-ADMIN_EMAIL=your_admin_email
-ADMIN_PASSWORD=your_admin_password
-```
-
-### Development
-
-```bash
-pnpm dev
-```
-
-### Build
-
-```bash
+pnpm dev      # http://localhost:3000
 pnpm build
 ```
 
-### Tests
+`.env`:
+
+```env
+VITE_SUPABASE_URL=
+VITE_SUPABASE_ANON_KEY=
+SUPABASE_SERVICE_ROLE_KEY=
+APP_URL=
+# Optional
+RESEND_API_KEY=
+RESEND_FROM=
+TYPESAFE_API_KEY=
+```
+
+## Tests
 
 ```bash
-pnpm test
+pnpm test        # unit and component tests (Vitest)
+pnpm test:e2e    # Playwright, never against production
 ```
 
-## Project Structure
+E2E setup: [`e2e/README.md`](./e2e/README.md). CI runs the unit tests, the build
+and an undefined-name check.
+
+## Layout
 
 ```
-src/
-  routes/
-    __root.tsx            # Root layout with AuthProvider
-    index.tsx             # Home redirect
-    register.tsx          # Public event registration
-    display.tsx           # Public display screen (QR + live stats)
-    auth/                 # Login, register, forgot password
-    admin/
-      index.tsx           # Admin dashboard (all tabs)
-      members/            # Member CRUD pages
-      cell-groups/        # Quest Circle detail pages
-      ministries/         # Ministry detail pages
-    directory/            # Public directory views
-    event/                # Event management
-    profile/              # User profile & settings
-  components/
-    ui/                   # shadcn/ui components
-    AuthProvider.tsx       # Auth context
-    MemberCard.tsx         # Member card component
-    CellGroupCard.tsx      # Quest Circle card component
-    MinistryCard.tsx       # Ministry card component
-  server/
-    functions/            # Server functions (Supabase queries)
-  lib/
-    supabase.ts           # Supabase client setup
-    types.ts              # TypeScript type definitions
-    constants.ts          # App constants
+src/routes/             pages (admin, checkin, display, directory, finances, profile)
+src/components/         UI components
+src/server/functions/   guarded server functions
+src/lib/                pure rules, types, constants
+src/tests/              Vitest
+e2e/                    Playwright
+supabase/               local SQL files (gitignored)
 ```
-
-## Admin Dashboard Tabs
-
-| Tab | Description |
-|-----|-------------|
-| Overview | Stats cards, discipleship chart, satellite breakdown |
-| Satellites | Satellite list with member counts, click for detail view |
-| Members | Full directory with search, filters (stage/status/city/satellite), sorting |
-| Quest Circles | Circle cards with CRUD, member management |
-| Ministries | Ministry cards with CRUD, member management |
-| Events | Event creation and management |
-| Settings | Accounts and access, member name review |

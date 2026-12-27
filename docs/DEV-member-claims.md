@@ -1,4 +1,4 @@
-# Member claims — developer notes
+# Member claims: developer notes
 
 "Claim your member record": an existing church member scans their Quest Circle's
 sign-up QR, creates an account, and is matched to the member record the church
@@ -9,7 +9,7 @@ already has for them.
 ~200 member records were bulk-imported from spreadsheets, with giving
 (`financial_transactions.member_id`) and attendance tagged to them. Almost none
 had a login. The old path (`completeOwnProfile`) auto-linked **only on an exact
-email match** and otherwise INSERTed a brand-new empty member — so a long-standing
+email match** and otherwise INSERTed a brand-new empty member, so a long-standing
 member who signed up with a personal email became a second, empty record while
 their giving history stayed orphaned on the first.
 
@@ -22,7 +22,7 @@ leader enables link  ->  /join/<token>  ->  auth account + confirm email
                                              |
                                        score submission
                                              |
-                        exactly one candidate >= 0.90 ?
+                  exactly one unlinked record with the same email ?
                            yes -> auto_linked          no -> pending (queue)
                                                              |
                                        leader/admin: confirm | create | reject
@@ -83,15 +83,14 @@ discipler from `members.discipler_id`, not from the role, so `member` is enough.
 | Birthday equal | `+0.10` |
 | Exact email | floors the score at `0.95` |
 
-Capped at 1.0. `CLAIM_AUTO_THRESHOLD = 0.9`.
+Capped at 1.0. Scores only rank the candidates for review. A score of
+`CLAIM_SHOW_THRESHOLD` or more is listed.
 
-Worked examples: exact email alone `0.95` (auto) · exact name + in circle `0.97`
-(auto) · exact name alone `0.85` (queue) · middle-name variant `0.765` (queue) ·
-first name only `0.567` (queue).
+## Auto-link
 
-`resolveClaim` auto-links **only when exactly one** candidate clears the
-threshold and that member does not already back another account. Ties stay
-pending on purpose — two family members with the same name must never be guessed.
+`claimAutoLinkMember` (`src/lib/claimRules.ts`): exactly one record has the
+account email, and that record has no account. A record with no email never
+matches. The name never decides.
 
 Trigram candidates come from the existing `search_members_similar` RPC.
 
@@ -107,9 +106,9 @@ The claim flow bridges them in two places:
   as "in this circle", so the scoring bonus applies even when the
   `member_cell_groups` row is missing.
 - `confirmClaim` (with the "Add to this circle as a disciple" box ticked),
-  `createMemberFromClaim` place the person in the circle (the auto-link does
-  not: it runs from the public page)
-  through `placeMemberInCircle` (`src/server/circlePlacement.ts`), the same
+  `createMemberFromClaim` and the leader's **Add to circle** place the person
+  in the circle (the auto-link does not: it runs from the public page) through
+  `placeMemberInCircle` (`src/server/circlePlacement.ts`), the same
   rules as an admin add. That calls `setDisciplerIfEmpty`: sets `discipler_id`
   to the circle's `leader_id` ONLY when it is null. Never overwrites, never
   points a leader at themselves. An existing discipler is changed only in
@@ -167,32 +166,47 @@ Do not give circle leaders the `discipleship` role. Tierra's
   the directory cannot be probed.
 - Everything else runs through `requireGroupApprover`: **admin**, or a holder of
   `cell_groups.write` (the `discipleship` role by default), or the circle's own
-  `leader_id` / `co_leader_id`.
+  `leader_id`. A co-leader is not an approver.
 - `undoClaimLink` additionally requires a global approver.
+
+### Decisions
+
+- Confirm, create and reject work on `pending` claims only. The status changes
+  before any link is written, so one of two concurrent decisions wins.
+- A leader may confirm only a scored candidate who is in that circle
+  (`leaderMayConfirm`). Other records need an admin.
+- A link is never written over another link.
+- Reject removes only the link that the claim itself recorded.
+
+### What an approver sees
+
+`candidateForViewer` (`src/lib/claimView.ts`): without `members.read`, email and
+phone are masked (`j***@example.org`, `***1234`). Without `finances.read`, the
+giving total is left out. Circle leaders on the Member role get both limits.
 
 ## Schema
 
 Two service-role-only tables (RLS enabled, zero policies):
 
-- `cell_group_signup_links` — one row per circle: `token` (secret), `enabled`,
+- `cell_group_signup_links`: one row per circle: `token` (secret), `enabled`,
   `rotated_at`.
-- `member_claim_requests` — `user_id` (UNIQUE), `cell_group_id`, the submitted
+- `member_claim_requests`: `user_id` (UNIQUE), `cell_group_id`, the submitted
   fields, `status` (`auto_linked|pending|confirmed|new_member|rejected`),
   `matched_member_id`, `top_score`, `resolved_by/at`, `note`.
 
-**The token is not a column on `cell_groups`** — policy `cell_groups_read_auth`
+**The token is not a column on `cell_groups`**, policy `cell_groups_read_auth`
 lets every authenticated user SELECT all columns and the app reads
 `cell_groups(*)` client-side, so a token column would leak the secret.
 
 ## Gotchas
 
-- **Candidates are recomputed on read** (`getClaimQueue`), never stored — the
+- **Candidates are recomputed on read** (`getClaimQueue`), never stored: the
   directory changes between submission and review. Mirrors `getPendingMatches`.
 - **`completeOwnProfile` is guarded**: it throws when the caller has a pending
   claim, so a claim user can never create the duplicate member this module exists
   to prevent. `/auth/reset-password` and `/auth/complete-profile` also route
   claim users away, keyed on `user_metadata.claim === true`.
-- **`members.email` is UNIQUE** — `createMemberFromClaim` maps the `23505`
+- **`members.email` is UNIQUE**: `createMemberFromClaim` maps the `23505`
   violation to "link to it instead of creating a new one".
 - **1:1 is enforced in app code only** unless section 3 of the migration is
   applied. `assertMemberUnlinked` runs before every link, including a re-check
