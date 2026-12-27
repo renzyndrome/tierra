@@ -1,8 +1,6 @@
 import { daysInMonth } from '../../lib/registration'
-import { churchToday } from '../../lib/sessionSchedule'
 import { CONTROL, ErrorLine, LABEL, controlProps } from './fields'
 
-const FIRST_YEAR = 1920
 
 const MONTHS = [
   'January', 'February', 'March', 'April', 'May', 'June',
@@ -22,8 +20,6 @@ interface BirthdayFieldProps {
 }
 
 export function BirthdayField({ value, errors, onChange }: BirthdayFieldProps) {
-  const thisYear = Number(churchToday().slice(0, 4))
-  const years = Array.from({ length: thisYear - FIRST_YEAR + 1 }, (_, i) => String(thisYear - i))
   const days = Array.from(
     { length: daysInMonth(value.birthYear, value.birthdayMonth) },
     (_, i) => String(i + 1),
@@ -64,7 +60,25 @@ export function BirthdayField({ value, errors, onChange }: BirthdayFieldProps) {
       <div className="grid grid-cols-[1.6fr_1fr_1.2fr] gap-2">
         {select('birthdayMonth', 'Month', MONTHS.map((label, i) => ({ value: String(i + 1), label })))}
         {select('birthdayDay', 'Day', days.map((d) => ({ value: d, label: d })))}
-        {select('birthYear', 'Year', years.map((y) => ({ value: y, label: y })))}
+        <div>
+          <label htmlFor="reg-birthYear" className="sr-only">
+            Year
+          </label>
+          {/* Typed, not a list: four keys reach any year, a list needs a long scroll. */}
+          <input
+            {...controlProps('birthYear', errors.birthYear)}
+            required
+            type="text"
+            inputMode="numeric"
+            pattern="[0-9]{4}"
+            maxLength={4}
+            autoComplete="bday-year"
+            placeholder="Year"
+            value={value.birthYear}
+            onChange={(e) => change('birthYear', e.target.value.replace(/\D/g, '').slice(0, 4))}
+            className={CONTROL}
+          />
+        </div>
       </div>
       <ErrorLine name="birthdayMonth" error={errors.birthdayMonth} />
       <ErrorLine name="birthdayDay" error={errors.birthdayDay} />
