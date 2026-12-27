@@ -3,7 +3,7 @@
 import { z } from 'zod'
 import { CLAIM_SHOW_THRESHOLD, scoreClaimCandidate, type ClaimCandidateMember } from './memberClaim'
 import { AUTO_MATCH_CONFIDENCE, nameMatchConfidence, normalizeEmail, normalizeName, normalizePhone } from './nameMatch'
-import { cleanPart, guessNameParts } from './nameParts'
+import { cleanPart } from './nameParts'
 import type { RegistrationStatus } from './registrationTypes'
 import { churchToday } from './sessionSchedule'
 
@@ -164,10 +164,28 @@ function partMatches(typed: string, actual: string | null): boolean {
 
 /** First and last name each match the record on their own. */
 export function namesMatch(typed: TypedName, member: RecordName): boolean {
-  const split = guessNameParts(member.name)
+  const first = cleanPart(member.first_name)
+  const last = cleanPart(member.last_name)
+  if (first && last) return partMatches(typed.firstName, first) && partMatches(typed.lastName, last)
+  return wholeNameMatches(typed, member.name)
+}
+
+/**
+ * For a record with no saved name parts: a guessed split is not reliable, so
+ * the whole name is compared. Every typed word must be on the record, and the
+ * typed name must start and end like the record. A surname alone never passes.
+ */
+function wholeNameMatches(typed: TypedName, recordName: string): boolean {
+  const record = normalizeName(recordName).split(' ').filter(Boolean)
+  const firstWords = normalizeName(typed.firstName).split(' ').filter(Boolean)
+  const lastWords = normalizeName(typed.lastName).split(' ').filter(Boolean)
+  if (record.length < 2 || firstWords.length === 0 || lastWords.length === 0) return false
+  const onRecord = new Set(record)
   return (
-    partMatches(typed.firstName, cleanPart(member.first_name) ?? split.first_name) &&
-    partMatches(typed.lastName, cleanPart(member.last_name) ?? split.last_name)
+    [...firstWords, ...lastWords].every((w) => onRecord.has(w)) &&
+    firstWords[0] === record[0] &&
+    lastWords[lastWords.length - 1] === record[record.length - 1] &&
+    nameMatchConfidence(`${typed.firstName} ${typed.lastName}`, recordName) >= AUTO_MATCH_CONFIDENCE
   )
 }
 
