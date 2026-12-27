@@ -367,3 +367,70 @@ export function loginState(account: LoginAccount | null, lastSentAt: string | nu
  */
 export const MEMBER_LOGIN_ENABLED = false
 export const MEMBER_LOGIN_DISABLED = 'Member login not open yet.'
+
+// ============================================
+// EXPORT
+// ============================================
+
+export const REGISTRATION_EXPORT_HEADERS = [
+  'First name',
+  'Last name',
+  'Email',
+  'Mobile',
+  'Status',
+  'Linked by',
+  'Member record',
+  'Satellite',
+  'Quest Circle',
+  'Registered',
+] as const
+
+export interface RegistrationExportSource {
+  first_name: string
+  last_name: string
+  email: string
+  phone: string
+  status: 'pending' | 'linked' | 'rejected'
+  auto_linked: boolean
+  matched_member_id: string | null
+  satellite_id: string | null
+  cell_group_id: string | null
+  created_at: string
+}
+
+export interface RegistrationExportNames {
+  members: ReadonlyMap<string, string>
+  satellites: ReadonlyMap<string, string>
+  circles: ReadonlyMap<string, string>
+}
+
+const EXPORT_STATUS: Record<RegistrationExportSource['status'], string> = {
+  pending: 'Under review',
+  linked: 'Linked',
+  rejected: 'Rejected',
+}
+
+/** Manila calendar date of a timestamp, as YYYY-MM-DD. */
+function manilaDate(timestamp: string): string {
+  const time = new Date(timestamp).getTime()
+  return Number.isNaN(time) ? '' : new Date(time + 8 * 60 * 60 * 1000).toISOString().slice(0, 10)
+}
+
+/** One sheet row per registration, in the order of REGISTRATION_EXPORT_HEADERS. */
+export function registrationExportRows(
+  registrations: readonly RegistrationExportSource[],
+  names: RegistrationExportNames,
+): string[][] {
+  return registrations.map((reg) => [
+    reg.first_name,
+    reg.last_name,
+    reg.email,
+    reg.phone,
+    EXPORT_STATUS[reg.status],
+    reg.status !== 'linked' ? '' : reg.auto_linked ? 'Automatic' : 'Admin',
+    names.members.get(reg.matched_member_id ?? '') ?? '',
+    names.satellites.get(reg.satellite_id ?? '') ?? '',
+    names.circles.get(reg.cell_group_id ?? '') ?? '',
+    manilaDate(reg.created_at),
+  ])
+}

@@ -7,6 +7,7 @@ vi.mock('../../lib/supabase', async () => (await import('../helpers/fakeSupabase
 
 import { db, signIn, uuid } from '../helpers/fakeSupabase'
 import {
+  exportRegistrations,
   getRegistrations,
   linkRegistration,
   rejectRegistration,
@@ -165,5 +166,39 @@ describe('removeMemberDevice', () => {
     await remove()
     expect(row('member_devices', DEVICE).revoked_at).toBeTruthy()
     await expect(remove()).rejects.toThrow('Phone already removed.')
+  })
+})
+
+describe('exportRegistrations', () => {
+  const row = (id: string, status: string, extra: Record<string, unknown> = {}) => ({
+    id, status, device_id: null, first_name: 'Testa', last_name: `Sample ${status}`, birthday_month: 3, birthday_day: 5,
+    birth_year: 1990, phone: '09170000000', email: `${status}@example.com`, satellite_id: null, cell_group_id: null,
+    discipler_name: null, ministry_ids: [], year_joined: null, matched_member_id: null, auto_linked: false,
+    created_at: '2026-12-27T02:00:00Z', ...extra,
+  })
+
+  beforeEach(() => {
+    db.reset({
+      member_registrations: [
+        row(uuid(31), 'pending'),
+        row(uuid(32), 'linked', { matched_member_id: MEMBER, auto_linked: true, created_at: '2026-12-27T03:00:00Z' }),
+        row(uuid(33), 'rejected', { created_at: '2026-12-27T04:00:00Z' }),
+      ],
+      members: [{ id: MEMBER, name: 'Testa Sample' }],
+      satellites: [],
+      cell_groups: [],
+    })
+  })
+
+  it('lists pending and linked rows, not rejected ones', async () => {
+    const { rows } = await exportRegistrations({ data: { accessToken: signIn({ role: 'admin' }).accessToken } })
+    expect(rows.map((r) => r[2])).toEqual(['pending@example.com', 'linked@example.com'])
+    expect(rows[0].slice(4, 7)).toEqual(['Under review', '', ''])
+    expect(rows[1].slice(4, 7)).toEqual(['Linked', 'Automatic', 'Testa Sample'])
+    expect(rows[1][9]).toBe('2026-12-27')
+  })
+
+  it('refuses a role with no member write permission', async () => {
+    await expect(exportRegistrations({ data: { accessToken: signIn({ permissions: ['cell_groups.write', 'members.read'] }).accessToken } })).rejects.toThrow(PERMISSION_DENIED)
   })
 })
