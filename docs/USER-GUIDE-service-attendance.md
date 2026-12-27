@@ -1,4 +1,4 @@
-# User Guide — Service Attendance (for Registration Personnel)
+# User Guide: Service Attendance (for Registration Personnel)
 
 This is your step-by-step guide to running attendance for a service: creating the
 session, showing the QR code, checking people in, and cleaning up the review queue
@@ -13,9 +13,9 @@ afterwards.
 **What you need**
 - A Quest Laguna account that can sign in at the admin site.
 - The **Registration** role (or Admin). Two levels exist:
-  - *View attendance* — you can see sessions and numbers, but not change anything.
-  - *Manage attendance* — you can create sessions, check people in, and review matches.
-  If buttons like **Start a session** are missing, you only have view access — ask an
+  - *View attendance*: you can see sessions and numbers, but not change anything.
+  - *Manage attendance*: you can create sessions, check people in, and review matches.
+  If buttons like **Start a session** are missing, you only have view access, ask an
   admin to grant "Manage attendance".
 
 **Where to go:** sign in → **Admin → Attendance**.
@@ -41,11 +41,11 @@ Do this once per service, on the day of the service.
 1. Go to **Admin → Attendance**.
 2. Click **Start a session** (top right).
 3. Fill in the form:
-   - **Service** — pick one: *Family Sunday Service*, *Young Pro Service*,
+   - **Service**: pick one: *Family Sunday Service*, *Young Pro Service*,
      *Youth Service*, or *Dawn Prayerworks*.
-   - **Date** — the date of the service (defaults to today).
-   - **Satellite** *(optional)* — choose the campus, or leave as **All / Main**.
-   - **Label** *(optional)* — a note shown beside the session, e.g. "Anniversary Sunday".
+   - **Date**: the date of the service (defaults to today).
+   - **Satellite** *(optional)*: choose the campus, or leave as **All / Main**.
+   - **Label** *(optional)*: a note shown beside the session, e.g. "Anniversary Sunday".
    - **Prophetic words** *(optional)*: a saved word set. The set saved for this
      service and date is already selected. After a QR check-in, one random word
      from it shows. See **Prophetic word** in section 3.
@@ -53,7 +53,7 @@ Do this once per service, on the day of the service.
    **Open** badge.
 
 > **One session per service per day.** Don't create a second session for the same
-> service — check-ins would be split across both and your numbers won't add up.
+> service, check-ins would be split across both and your numbers won't add up.
 
 ### Reading the session list
 Each row shows:
@@ -74,13 +74,13 @@ the **To review** button narrow the list.
 People check in by scanning the session's QR code with their phone camera.
 
 - Click **Show QR** on the session row (or **Show QR (new window)** inside the
-  session). A full-screen QR page opens in a new window — put this on the TV,
+  session). A full-screen QR page opens in a new window, put this on the TV,
   projector, or a tablet at the entrance.
 - If the person running the screen is **not signed in** (e.g. the tech booth),
   open the session (click its row) and click **Copy shareable link**, then send them
   that link. It opens the same QR display without needing an account.
 
-> Keep the QR visible for the whole service — latecomers still need it.
+> Keep the QR visible for the whole service, latecomers still need it.
 
 ---
 
@@ -88,15 +88,20 @@ People check in by scanning the session's QR code with their phone camera.
 
 When someone scans the QR, they see the service name and date, then:
 
-- **Signed-in members** get a single big button: **"I'm here — Check in"**. One tap
-  and they're done. These are matched to their member record automatically.
-- **Guests / anyone not signed in** get a short form:
-  - **Full name**: hint on the form, "First and last name. No nicknames or initials."
-  - **Email** *(optional)*: kept on the check-in. Used to suggest the right member
-    and for a church account setup soon.
-  - **Name of the person who invited you**
+- **Signed-in members** get one button: **Mark attendance**. One tap and done,
+  matched to the member record automatically.
+- **Remembered phones** show **Welcome back** and **Check in**. See
+  `USER-GUIDE-member-registration.md`.
+- **Everyone else** gets a short form, then **Check in**:
+  - **Your name**: "First and last name. No nicknames or initials."
+  - **Email** (optional): used to suggest the right member.
+  - **First time here**: tick on a first visit only. It opens **Who invited you**
+    (optional).
 
-  These need to be matched to a member record afterwards — see the Review queue below.
+  Guest check-ins that do not match a member go to the Review queue below.
+
+A second identical check-in within 3 minutes adds nothing. The screen shows
+**Attendance already recorded**.
 
 **Email and matching:**
 - An email never links a check-in by itself. Families often share one address.
@@ -213,7 +218,7 @@ Use this for anyone without a phone, with a dead battery, or who needs help.
 3. Type the person's name in **Search members by name…**
 4. Click the button beside the right person to check them in.
 
-Because you picked them from the directory, manual check-ins are already matched —
+Because you picked them from the directory, manual check-ins are already matched,
 they will **not** land in the review queue.
 
 - Search: any part of the name, any order. "cruz juan" finds "Juan Dela Cruz".
@@ -271,7 +276,7 @@ No review needed: booth registrations never enter the review queue.
 ## 5. Clear the Review queue (important)
 
 When a guest types their name, the system tries to match it to an existing member.
-Anything it isn't confident about is parked for a human to decide — that's you.
+Anything it isn't confident about is parked for a human to decide, that's you.
 
 The queue holds only self check-ins from the QR form. Walk-ins registered at the
 booth (section 4) skip it.
@@ -279,16 +284,16 @@ booth (section 4) skip it.
 1. Click the session row → **Review queue** tab.
    The tab shows a count, and the session row shows the amber **"N to review"** badge.
 2. For each person marked **Needs review** you'll see **Suggested matches**. Choose one:
-   - **Pick a suggested member** — if it's the same person (e.g. "Jun Dela Cruz" =
+   - **Pick a suggested member**: if it's the same person (e.g. "Jun Dela Cruz" =
      "Junnel Dela Cruz"), click that member. Status becomes **Confirmed**.
-   - **Find member** — the right person is not in the suggestions (e.g. a nickname
+   - **Find member**: the right person is not in the suggestions (e.g. a nickname
      such as "JC Lagdameo" for "Joshua Lagdameo"). Search the whole directory, then **Link**.
      Status becomes **Confirmed**.
-   - **Create new member** — a genuine first-timer. This adds them to the directory
+   - **Create new member**: a genuine first-timer. This adds them to the directory
      and links the check-in. Status becomes **New member**. Similar names or the same
      email in the directory: listed first, with **Link check-in** per member, or
      **Create anyway** for a different person.
-   - **Ignore** — a test entry, a duplicate, or an unusable name. It stays recorded
+   - **Ignore**: a test entry, a duplicate, or an unusable name. It stays recorded
      but is **excluded from attendance numbers**.
 3. You're done when it says *"Nothing to review. All check-ins are matched."*
 
@@ -330,7 +335,7 @@ Every row in the **Check-ins** tab has an action next to **Remove**:
 | Status | Meaning | Counts in attendance? |
 |---|---|---|
 | **Auto-matched** | Confidently matched automatically (signed-in member, or a clear name match) | ✅ Yes |
-| **Needs review** | The system isn't sure — waiting on you | ✅ Yes |
+| **Needs review** | The system isn't sure, waiting on you | ✅ Yes |
 | **Confirmed** | You picked the correct member | ✅ Yes |
 | **New member** | You created a new member record for them | ✅ Yes |
 | **Ignored** | You dismissed it (test/duplicate/unusable) | ❌ No |
@@ -373,7 +378,7 @@ Notes:
 
 Once the service is over, click **Close session** (on the row or inside the session).
 
-- Closing **stops any further check-ins** — the QR shows "Check-in is closed".
+- Closing **stops any further check-ins**, the QR shows "Check-in is closed".
 - Numbers and the review queue stay available; closing doesn't delete anything.
 - Made a mistake or a latecomer needs to check in? Click **Reopen**.
 
@@ -406,7 +411,8 @@ A session still open after its service date (Philippine time) is **Overdue**.
     and the change from the period before. A week or month that has not ended
     shows **In progress**.
   - **Best month**, **Lowest month** and **Best service day** tiles.
-  - **First-timers** count only when staff ticked **First timer** at the booth.
+  - **First-timers** count only a ticked box: **First time here** (guest) or
+    **First timer** (booth).
   - **By service** and **By satellite**
   - **Most consistent attendees**
 
@@ -445,13 +451,31 @@ The file has these sheets:
 A person counts once per service, so the totals can be a little lower than the
 check-in count on screen. Services with no check-in are left out. For a
 clean file, clear the **Match names** page first: unlinked names appear as "No" in
-the "In records" column. "First-timers" counts only the answer staff recorded at
-the booth.
+the "In records" column. "First-timers" counts only a ticked **First time here**
+or **First timer** box.
 
 Each sheet has a colored header that stays in view during a scroll. The Services,
 People and Check-ins sheets have filter arrows on the header. The service sheets
 have a green cell for each ✓ and an **Attendance** row at the bottom with the
 count for each date.
+
+## Follow-up lists
+
+Open **Admin**, **Attendance** tab, **Follow-up**. View only.
+
+**First-timers**: set **From** and **To** (default: last 8 weeks). Columns:
+Name, Service date, Invited by, Seen since (later services attended).
+
+**Absent**: choose **Absent for** 3, 4 or 6 weeks. Lists members who attended
+3 or more services in the 12 weeks before that, and none since. Columns: Name,
+Last seen, Services, Quest Circle, Leader.
+
+- **Phone** and **Email address** columns show only with member view access.
+- **Search** filters the list. A column heading sorts it.
+- A member name opens the profile.
+- **Export CSV** saves the rows on screen.
+
+---
 
 ## Troubleshooting
 
@@ -470,7 +494,7 @@ Increase screen brightness and size. Alternatively use **Manual check-in**, or s
 them the **Copy shareable link** URL directly.
 
 **"A member checked in as a guest by mistake."**
-No problem — resolve it in the **Review queue** by picking their member record. It
+No problem, resolve it in the **Review queue** by picking their member record. It
 becomes *Confirmed* and counts normally.
 
 **"There are two sessions for the same service today."**
@@ -485,7 +509,7 @@ Not in the directory yet. At the booth: **Manual check-in** → **Register new m
 
 ## Good habits
 
-- Start the session **before** people arrive — not after the first person asks.
+- Start the session **before** people arrive, not after the first person asks.
 - Keep the QR on screen for the **whole** service.
 - Close the session when the service ends so stray scans don't land in the wrong day.
 - Clear the review queue the **same day**.

@@ -19,7 +19,10 @@ the data model, and the rules that are easy to break.
 | Word list validation (shared) | `src/lib/propheticSchemas.ts` |
 | Import templates (blank Excel and Word) | `public/templates/prophetic-words-template.{xlsx,docx}` |
 | Story image (canvas, browser only) | `src/lib/storyImage.ts`, `src/components/StoryShare.tsx` |
-| Admin pages | `src/routes/admin/attendance/{index,$sessionId,analytics}.tsx` |
+| Admin pages | `src/routes/admin/attendance/{index,$sessionId,analytics,matching,services,words,follow-up}.tsx` |
+| Follow-up lists: rules (pure), server | `src/lib/followUp.ts`, `src/server/functions/attendanceFollowUp.ts` |
+| Repeat check-in rule (pure) | `src/lib/checkin.ts` |
+| Remembered phone, registration | see `DEV-member-registration.md` |
 | Public pages | `src/routes/checkin/$token.tsx`, `src/routes/display/$token.tsx` |
 
 ## Data model (public schema, RLS on, service-role only)
@@ -52,7 +55,7 @@ the data model, and the rules that are easy to break.
     `reference` (verse lists) wins over the list `reference`, which may then be
     ''. `asWordList` also reads the first format, `words: string[]`.
 - `attendance_records`:
-  - `raw_name`, `raw_phone`, `raw_email`, `invited_by`.
+  - `raw_name`, `raw_phone`, `raw_email`, `invited_by`, `device_id`.
   - `match_status`: `auto_matched | pending | confirmed | new_member | ignored`.
   - Unique index on `(session_id, member_id) where member_id is not null`.
 - Migrations live in `supabase/YYYY-MM-DD_*.sql` with `_rollback.sql`. They are
@@ -83,6 +86,36 @@ the data model, and the rules that are easy to break.
   FK columns (including `discipleship.disciple_profiles`). Any unreadable count
   keeps the record.
 - **Save email to member** needs `members.write`. It fills an empty email only.
+
+## First time here
+
+The guest form has a **First time here** tick box. Only a ticked check-in sets
+`is_first_timer` and stores the inviter (`checkInAnswers`). A ticked check-in
+gets no registration offer. Signed-in and one-tap check-ins are never
+first-timers.
+
+## Repeat check-in
+
+- A linked check-in: one row per member per session.
+- A pending guest check-in is skipped as a repeat only when a row from the last
+  3 minutes (`REPEAT_CHECKIN_WINDOW_MINUTES`) has the same typed name, phone,
+  email and inviter, and is not `ignored` (`hasTypedNameRow`). The guest sees
+  "Attendance already recorded".
+- An email conflict or a learned name always goes to the review queue.
+- A different detail or a later time makes a new row for staff to dismiss.
+
+## Follow-up lists
+
+`/admin/attendance/follow-up`, read only, `registration.read`. Phone and email
+are read only with `members.read`. `ignored` rows are left out. Reads are paged.
+
+- **First-timers**: rows with `is_first_timer` in the date range (default last 8
+  weeks). "Seen since" counts later services by member id, or by typed name for
+  a visitor with no record.
+- **Absent** (3, 4 or 6 weeks): non-archived members with 3 or more services in
+  the 12 weeks before the cut-off and none after it.
+- CSV export holds the rows on screen. Cells that start with a formula character
+  are prefixed with a quote.
 
 ## Session lifecycle
 
