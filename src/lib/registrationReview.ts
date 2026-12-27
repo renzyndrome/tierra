@@ -15,6 +15,10 @@ import type { MemberRegistration, RegistrationCandidate } from './registrationTy
 
 export const REGISTRATION_ALREADY_RESOLVED = 'Registration already resolved. Reload the list.'
 export const ACCOUNT_EXISTS = 'Account exists for this email address.'
+export const RECORD_HAS_ACCOUNT = 'Record already has an account.'
+export const LOGIN_ACTIVE = 'Login already active.'
+export const LOGIN_LIMIT_REACHED = 'Login limit reached. Retry tomorrow.'
+export const LOGIN_EMAILS_PER_DAY = 3
 export const DISCIPLER_NOT_SELECTED = 'Discipler not selected.'
 export const DISCIPLER_IS_SELF = 'Discipler not saved. Pick another record.'
 export const REGISTRATION_PAGE_SIZE = 10
@@ -317,3 +321,30 @@ export function canSendLogin(
 ): boolean {
   return reg.status === 'linked' && Boolean(reg.matched_member_id) && !hasAccount
 }
+
+/** The account linked to a member record, as far as a login email goes. */
+export interface LoginAccount {
+  role: string
+  isActive: boolean
+  signedIn: boolean
+  createdAt: string | null
+}
+
+/** 'other' is an account a member login email is not sent to. */
+export type LoginState =
+  | { state: 'none' | 'active' | 'other' }
+  | { state: 'sent'; sentAt: string | null }
+
+export function loginState(account: LoginAccount | null, lastSentAt: string | null): LoginState {
+  if (!account) return { state: 'none' }
+  if (account.signedIn) return { state: 'active' }
+  if (account.role !== 'member' || !account.isActive) return { state: 'other' }
+  return { state: 'sent', sentAt: lastSentAt ?? account.createdAt }
+}
+
+/**
+ * Member logins are off until the login site is decided (the member app will
+ * sit on its own address). Registration, matching and approval work without it.
+ */
+export const MEMBER_LOGIN_ENABLED = false
+export const MEMBER_LOGIN_DISABLED = 'Member login not open yet.'

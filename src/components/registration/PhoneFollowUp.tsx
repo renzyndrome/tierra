@@ -12,14 +12,15 @@ export function PhoneFollowUp({ pending, onSetUp, onDismiss }: PhoneFollowUpProp
   }
   return (
     <div className="mt-6 rounded-2xl bg-white p-5 text-center shadow-2xl">
-      <h3 className="text-base font-bold text-gray-900">Skip the typing next time</h3>
+      <h3 className="text-base font-bold text-gray-900">Quest Laguna account</h3>
+      <p className="mt-1 text-sm text-gray-600">One-time registration. No typing on the next scan.</p>
       <div className="mt-4 flex flex-col gap-2">
         <button
           type="button"
           onClick={onSetUp}
           className="w-full rounded-xl bg-[#8B1538] py-3 font-semibold text-white hover:bg-[#6B0F2B]"
         >
-          Set up this phone
+          Register
         </button>
         <button type="button" onClick={onDismiss} className="w-full py-3 text-sm font-medium text-gray-600">
           Not now

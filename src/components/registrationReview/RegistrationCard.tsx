@@ -4,7 +4,7 @@ import { Link } from '@tanstack/react-router'
 
 import { useState } from 'react'
 import { claimReasonLabel, type ClaimReason } from '../../lib/memberClaim'
-import { canSendLogin } from '../../lib/registrationReview'
+import { RECORD_HAS_ACCOUNT, type LoginState } from '../../lib/registrationReview'
 import type { RegistrationItem } from '../../server/functions/memberRegistrationAdmin'
 import { MemberPicker, type PickedMember } from './MemberPicker'
 
@@ -12,7 +12,7 @@ export interface RegistrationActions {
   onLink: (item: RegistrationItem, member: PickedMember) => void
   onNewMember: (item: RegistrationItem) => void
   onReject: (item: RegistrationItem) => void
-  onSendLogin: (item: RegistrationItem) => void
+  onSendLogin: (item: RegistrationItem, resend: boolean) => void
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
@@ -32,6 +32,15 @@ const STATUS_BADGES = {
   linked: ['Linked', 'bg-emerald-100 text-emerald-800'],
   rejected: ['Rejected', 'bg-red-100 text-red-700'],
 } as const
+
+function loginLabel(login: LoginState): string {
+  if (login.state === 'sent') {
+    if (!login.sentAt) return 'Login sent'
+    const date = new Date(login.sentAt).toLocaleDateString('en-PH', { month: 'short', day: 'numeric', year: 'numeric' })
+    return `Login sent ${date}`
+  }
+  return { none: 'No login', active: 'Login active', other: RECORD_HAS_ACCOUNT }[login.state as 'none' | 'active' | 'other']
+}
 
 const primaryButton =
   'min-h-11 px-4 py-2.5 text-sm font-semibold bg-[#8B1538] hover:bg-[#6B0F2B] disabled:opacity-40 text-white rounded-lg'
@@ -218,13 +227,19 @@ export function RegistrationCard({
                     'Member record removed'
                   )}
                 </p>
+                {item.login && <p className="mt-1 text-xs text-gray-500">{loginLabel(item.login)}</p>}
                 {reg.note && <p className="mt-1 text-xs text-amber-700">{reg.note}</p>}
               </>
             )}
           </div>
-          {canInvite && canSendLogin(reg, item.has_account) && (
-            <button type="button" disabled={busy} onClick={() => onSendLogin(item)} className={outlineButton}>
-              Send login
+          {canInvite && (item.login?.state === 'none' || item.login?.state === 'sent') && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => onSendLogin(item, item.login?.state === 'sent')}
+              className={outlineButton}
+            >
+              {item.login.state === 'sent' ? 'Resend login' : 'Send login'}
             </button>
           )}
         </div>

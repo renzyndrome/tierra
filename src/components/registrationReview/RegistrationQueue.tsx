@@ -1,4 +1,5 @@
 // Registrations tab of /admin/claims: filters, paging and decisions.
+import { MEMBER_LOGIN_ENABLED } from '../../lib/registrationReview'
 
 import { useCallback, useEffect, useState } from 'react'
 import { useConfirm, useTextPrompt } from '../ui/confirm-dialog'
@@ -35,7 +36,7 @@ export function RegistrationQueue({
   const prompt = useTextPrompt()
   const can = usePermissionCheck()
   const canWrite = can('members.write') === true
-  const canInvite = can('users.manage') === true
+  const canInvite = MEMBER_LOGIN_ENABLED && can('users.manage') === true
 
   const [status, setStatus] = useState<RegistrationStatus>('pending')
   const [page, setPage] = useState(0)
@@ -93,17 +94,20 @@ export function RegistrationQueue({
     })
   }
 
-  const sendLogin = async (item: RegistrationItem) => {
+  const sendLogin = async (item: RegistrationItem, resend: boolean) => {
+    const label = resend ? 'Resend login' : 'Send login'
     const ok = await confirm({
-      title: 'Send login',
-      description: `Invitation to ${item.registration.email}.`,
-      confirmLabel: 'Send login',
+      title: label,
+      description: resend ? 'Fresh link to the account email address.' : `Login email to ${item.registration.email}.`,
+      confirmLabel: label,
     })
     if (!ok) return
     await run(item.registration.id, async () => {
-      const sent = await sendRegistrationLogin({ data: { accessToken, registrationId: item.registration.id } })
+      const sent = await sendRegistrationLogin({
+        data: { accessToken, registrationId: item.registration.id, resend },
+      })
       if (sent.notice) toast.error(sent.notice)
-      else toast.success(sent.emailed ? 'Login sent.' : 'Account created. Email not sent.')
+      else toast.success(sent.emailed ? 'Login sent.' : resend ? 'Email not sent.' : 'Account created. Email not sent.')
       if (sent.actionLink) {
         await prompt({ title: 'Sign-in link', confirmLabel: 'Done', defaultValue: sent.actionLink, readOnly: true })
       }

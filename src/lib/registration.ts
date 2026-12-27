@@ -86,6 +86,53 @@ export const registrationSchema = z
     }
   })
 
+/** Days in the chosen month. An unchosen month or year allows the longest case. */
+export function daysInMonth(year: string, month: string): number {
+  return month ? new Date(Date.UTC(Number(year) || 2000, Number(month), 0)).getUTCDate() : 31
+}
+
+/** The form's steps and their fields, in screen order. */
+export const REGISTRATION_STEPS = [
+  { title: 'Name and birthday', fields: ['firstName', 'lastName', 'birthdayMonth', 'birthdayDay', 'birthYear'] },
+  { title: 'Contact', fields: ['phone', 'email'] },
+  { title: 'Church', fields: ['satelliteId', 'cellGroupId', 'disciplerName', 'ministryIds', 'yearJoined'] },
+] as const
+
+// A number typed with another country code keeps the schema rule only.
+const isForeign = (phone: string) => phone.startsWith('+') && !phone.startsWith('+63')
+
+/** Error per field for one step of the form, in screen order. Empty when the step passes. */
+export function registrationStepErrors(
+  step: number,
+  form: Record<string, unknown> & { birthYear: string; birthdayMonth: string; birthdayDay: string; phone: string },
+): Record<string, string> {
+  const issues = registrationSchema.safeParse(form).error?.issues ?? []
+  const found = new Map<string, string>()
+  for (const issue of issues) {
+    const name = String(issue.path[0])
+    if (!found.has(name)) found.set(name, issue.message)
+  }
+  // The schema checks the whole date only once every other field passes.
+  const { birthYear, birthdayMonth, birthdayDay } = form
+  if (birthYear && birthdayMonth && birthdayDay && !found.has('birthdayDay')) {
+    const birthday = isoDate(Number(birthYear), Number(birthdayMonth), Number(birthdayDay))
+    if (!birthday) found.set('birthdayDay', 'Birth day invalid.')
+    else if (birthday > churchToday()) found.set('birthdayDay', 'Birthday in the future.')
+  }
+  const phone = form.phone.trim()
+  if (!phone) found.set('phone', 'Mobile number required.')
+  else if (!isForeign(phone) && !/^639\d{9}$/.test(normalizePhone(phone) ?? '')) {
+    found.set('phone', 'Mobile number invalid.')
+  }
+  if (!String(form.email ?? '').trim()) found.set('email', 'Email address required.')
+  return Object.fromEntries(
+    REGISTRATION_STEPS[step].fields.flatMap((name) => {
+      const message = found.get(name)
+      return message ? [[name, message]] : []
+    }),
+  )
+}
+
 export type RegistrationInput = z.input<typeof registrationSchema>
 export type Registration = z.output<typeof registrationSchema>
 

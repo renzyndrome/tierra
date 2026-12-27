@@ -1,15 +1,10 @@
-// Birth year field on the form and the discipler match line on the admin card.
+// The discipler match line on the admin card.
 
 import { describe, it, expect, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
 
-vi.mock('../../server/functions/memberRegistration', () => ({
-  getRegistrationOptions: vi.fn(async () => ({ satellites: [], ministries: [] })),
-  submitRegistration: vi.fn(),
-}))
 vi.mock('../../server/functions/members', () => ({ searchMembers: vi.fn() }))
 
-import { RegistrationForm } from '../../components/registration/RegistrationForm'
 import { RegistrationCard } from '../../components/registrationReview/RegistrationCard'
 import type { RegistrationItem } from '../../server/functions/memberRegistrationAdmin'
 
@@ -46,16 +41,6 @@ const card = (candidates: RegistrationItem['discipler_candidates']) =>
       onSendLogin={noop}
     />,
   )
-
-describe('RegistrationForm', () => {
-  it('asks for a numeric birth year', async () => {
-    render(<RegistrationForm qrToken="t" onClose={noop} />)
-    const input = await screen.findByLabelText('Birth year')
-    expect(input.getAttribute('inputmode')).toBe('numeric')
-    expect(input.getAttribute('maxlength')).toBe('4')
-    expect(input.hasAttribute('required')).toBe(true)
-  })
-})
 
 describe('RegistrationCard', () => {
   it('shows the full birthday and the best discipler match', () => {

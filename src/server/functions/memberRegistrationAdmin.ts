@@ -1,19 +1,21 @@
 // Admin review of member self-registrations and remembered phones.
+import { MEMBER_LOGIN_DISABLED } from '../../lib/registrationReview'
 //
 // Reading the queue needs cell_groups.write (the church-wide permission of the
-// claim queue). Every decision needs members.write. Sending a login also needs
-// users.manage, through the existing invitation flow.
+// claim queue). Every decision needs members.write. Sending a login needs
+// users.manage and records an account invitation.
 
 import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
 import { createServerAdminClient } from '../../lib/supabase'
 import { fetchAllPages } from '../../lib/fetchAllPages'
-import { requirePermission } from './_authGuard'
-import { findAuthUserByEmail } from '../authInvite'
+import { getPermissionMatrix, requirePermission, type CallerContext } from './_authGuard'
+import { emailMemberLogin, findAuthUserByEmail, setPasswordLink } from '../authInvite'
 import { placeMemberInCircle } from '../circlePlacement'
 import { enrollInAgapayIfEligible } from '../agapayEnroll'
 import { createMember } from './members'
-import { inviteUser, linkAccountToMember } from './users'
+import { INVITE_EMAIL_FAILED, accountChangeError, shareableInviteLink } from '../../lib/accountRules'
+import { permissionsForRole } from '../../lib/auth'
 import { claimCircleMemberIds } from '../../lib/claimRules'
 import { leadsCircle } from '../../lib/circleRules'
 import { AGAPAY_ENROLL_FAILED_RETRY_ON_EDIT } from '../../lib/agapay'
@@ -27,7 +29,13 @@ import {
   REGISTRATION_FIELDS,
   REGISTRATION_PAGE_SIZE,
   DISCIPLER_IS_SELF,
+  LOGIN_ACTIVE,
+  LOGIN_EMAILS_PER_DAY,
+  LOGIN_LIMIT_REACHED,
+  RECORD_HAS_ACCOUNT,
   buildLinkPlan,
+  loginState,
+  type LoginState,
   canSendLogin,
   fieldDiffs,
   newMemberFields,
@@ -63,6 +71,8 @@ export interface RegistrationItem {
   service_label: string | null
   matched_member_name: string | null
   has_account: boolean
+  /** Linked rows with a member record only. */
+  login: LoginState | null
   candidates: RegistrationCandidate[]
   /** Records close to the typed discipler name. Pending rows only. */
   discipler_candidates: DisciplerCandidate[]
@@ -160,6 +170,155 @@ async function loadSnapshot(admin: AdminClient, memberId: string): Promise<Membe
       ((ministryRes.data ?? []) as unknown as { ministry_id: string }[]).map((r) => r.ministry_id),
     ),
   }
+}
+
+// ============================================
+// LOGIN
+// ============================================
+
+const LOGIN_FAILED = 'Login not sent. Retry.'
+
+interface AccountRow {
+  id: string
+  member_id: string
+  role: string
+  is_active: boolean | null
+  last_login_at: string | null
+}
+
+async function accountsOf(admin: AdminClient, memberIds: string[], failure: string): Promise<AccountRow[]> {
+  if (memberIds.length === 0) return []
+  const { data, error } = await admin
+    .from('user_profiles')
+    .select('id, member_id, role, is_active, last_login_at')
+    .in('member_id', memberIds)
+  if (error) fail(failure, error)
+  return (data ?? []) as unknown as AccountRow[]
+}
+
+async function authUser(admin: AdminClient, id: string, failure: string) {
+  const { data, error } = await admin.auth.admin.getUserById(id)
+  if (error || !data?.user) fail(failure, error)
+  return data.user
+}
+
+/** member id -> login state, from the account and its invitation rows. */
+async function loginStates(admin: AdminClient, memberIds: string[]): Promise<Map<string, LoginState>> {
+  const accounts = await accountsOf(admin, memberIds, LOAD_FAILED)
+  const states = new Map<string, LoginState>(memberIds.map((id) => [id, loginState(null, null)]))
+  if (accounts.length === 0) return states
+
+  const { data, error } = await admin
+    .from('user_invitations')
+    .select('invited_user_id, created_at')
+    .in('invited_user_id', accounts.map((a) => a.id))
+    .order('created_at', { ascending: false })
+  if (error) fail(LOAD_FAILED, error)
+  const sent = (data ?? []) as unknown as { invited_user_id: string; created_at: string }[]
+
+  for (const account of accounts) {
+    const user = await authUser(admin, account.id, LOAD_FAILED)
+    states.set(
+      account.member_id,
+      loginState(
+        {
+          role: account.role,
+          isActive: account.is_active !== false,
+          signedIn: Boolean(user.last_sign_in_at || account.last_login_at),
+          createdAt: user.created_at ?? null,
+        },
+        sent.find((row) => row.invited_user_id === account.id)?.created_at ?? null,
+      ),
+    )
+  }
+  return states
+}
+
+/** Counts every invitation row of the address, so resends from Accounts count too. */
+async function assertLoginLimit(admin: AdminClient, email: string) {
+  const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()
+  const { count, error } = await admin
+    .from('user_invitations')
+    .select('id', { count: 'exact', head: true })
+    .eq('email', email)
+    .gte('created_at', since)
+  if (error) fail(LOGIN_FAILED, error)
+  if ((count ?? 0) >= LOGIN_EMAILS_PER_DAY) throw new Error(LOGIN_LIMIT_REACHED)
+}
+
+/** A non-admin grants no role stronger than their own. */
+async function assertMayGrantMember(admin: AdminClient, caller: CallerContext) {
+  if (caller.role === 'admin') return
+  const matrix = await getPermissionMatrix(admin)
+  const refusal = accountChangeError({
+    action: 'invite',
+    callerId: caller.userId,
+    callerRole: caller.role,
+    targetId: null,
+    target: null,
+    nextRole: 'member',
+    activeAdminCount: 0,
+    callerPermissions: permissionsForRole(caller.role, matrix),
+    nextRolePermissions: permissionsForRole('member', matrix),
+  })
+  if (refusal) throw new Error(refusal)
+}
+
+/** Invitation row of one send: dates the card and feeds the daily limit. */
+async function recordLoginSend(admin: AdminClient, email: string, userId: string, callerId: string) {
+  const { error: supersedeErr } = await admin
+    .from('user_invitations')
+    .update({ status: 'revoked' })
+    .eq('email', email)
+    .eq('status', 'pending')
+  if (supersedeErr) console.error('Error superseding invitations:', supersedeErr)
+  const { error } = await admin.from('user_invitations').insert({
+    email,
+    role: 'member',
+    satellite_id: null,
+    invited_by: callerId,
+    invited_user_id: userId,
+    status: 'pending',
+  })
+  if (error) fail(LOGIN_FAILED, error)
+}
+
+/** New member account linked to the record. A half-made account is removed. */
+async function createMemberLogin(admin: AdminClient, email: string, memberId: string, callerId: string) {
+  // generateLink would reuse an existing account: refuse first.
+  if (await findAuthUserByEmail(admin, email)) throw new Error(ACCOUNT_EXISTS)
+  await assertLoginLimit(admin, email)
+
+  const { userId, link } = await setPasswordLink(admin, 'invite', email, { invited_role: 'member' })
+  try {
+    // The signup trigger created the profile.
+    const { data, error } = await admin
+      .from('user_profiles')
+      .update({ role: 'member', member_id: memberId, satellite_id: null })
+      .eq('id', userId)
+      .select('id')
+    if (error || (data ?? []).length !== 1) fail(LOGIN_FAILED, error)
+    await recordLoginSend(admin, email, userId, callerId)
+  } catch (err) {
+    const { error } = await admin.auth.admin.deleteUser(userId)
+    if (error) console.error('Error removing unfinished account:', error)
+    throw err
+  }
+  return { email, link }
+}
+
+/** Fresh link for a member account that has never signed in. */
+async function renewMemberLogin(admin: AdminClient, account: AccountRow, callerId: string) {
+  const user = await authUser(admin, account.id, LOGIN_FAILED)
+  if (user.last_sign_in_at || account.last_login_at) throw new Error(LOGIN_ACTIVE)
+  if (account.role !== 'member' || account.is_active === false) throw new Error(RECORD_HAS_ACCOUNT)
+  const email = normalizeEmail(user.email)
+  if (!email) fail(LOGIN_FAILED, 'account without email')
+  await assertLoginLimit(admin, email)
+
+  const { link } = await setPasswordLink(admin, 'recovery', email)
+  await recordLoginSend(admin, email, account.id, callerId)
+  return { email, link }
 }
 
 // ============================================
@@ -296,6 +455,11 @@ export const getRegistrations = createServerFn({ method: 'POST' })
       directory = all.rows as unknown as ClaimCandidateMember[]
     }
 
+    const logins = await loginStates(
+      admin,
+      unique(regs.filter((r) => r.status === 'linked').map((r) => r.matched_member_id)),
+    )
+
     const items: RegistrationItem[] = []
     for (const reg of regs) {
       let candidates: RegistrationCandidate[] = []
@@ -318,6 +482,7 @@ export const getRegistrations = createServerFn({ method: 'POST' })
         service_label: reg.session_id ? services.get(reg.session_id) ?? null : null,
         matched_member_name: reg.matched_member_id ? matched.get(reg.matched_member_id) ?? null : null,
         has_account: Boolean(reg.matched_member_id && used.accounts.has(reg.matched_member_id)),
+        login: reg.status === 'linked' && reg.matched_member_id ? logins.get(reg.matched_member_id) ?? null : null,
         candidates,
         discipler_candidates:
           reg.status === 'pending' ? rankDisciplers(reg.discipler_name, directory, satellites) : [],
@@ -645,43 +810,35 @@ export interface SendLoginResult {
 }
 
 export const sendRegistrationLogin = createServerFn({ method: 'POST' })
-  .inputValidator((input: { accessToken: string; registrationId: string }) =>
-    z.object({ accessToken: z.string(), registrationId: z.string().uuid() }).parse(input),
+  .inputValidator((input: { accessToken: string; registrationId: string; resend?: boolean }) =>
+    z.object({ accessToken: z.string(), registrationId: z.string().uuid(), resend: z.boolean().optional() }).parse(input),
   )
   .handler(async ({ data }): Promise<SendLoginResult> => {
-    await requirePermission(data.accessToken, 'users.manage')
+    const caller = await requirePermission(data.accessToken, 'users.manage')
+    // Off on the server too, until MEMBER_LOGIN_ENABLED=true is set in the environment.
+    if (process.env.MEMBER_LOGIN_ENABLED !== 'true') throw new Error(MEMBER_LOGIN_DISABLED)
     const admin = createServerAdminClient()
     const reg = await loadRegistration(admin, data.registrationId)
+    const memberId = reg.matched_member_id
+    if (!memberId || !canSendLogin(reg, false)) throw new Error('Login not sent. Link the registration first.')
+    await assertMayGrantMember(admin, caller)
 
-    const { data: accounts, error } = await admin
-      .from('user_profiles')
-      .select('id')
-      .eq('member_id', reg.matched_member_id ?? '')
-    if (error) fail('Login not sent. Retry.', error)
-    if ((accounts ?? []).length > 0) throw new Error('Account exists for this member record.')
-    if (!canSendLogin(reg, false)) throw new Error('Login not sent. Link the registration first.')
-
-    const email = normalizeEmail(reg.email)
-    if (!email) throw new Error('Email address invalid.')
-    // inviteUser would change the role of an existing account: refuse first.
-    if (await findAuthUserByEmail(admin, email)) throw new Error(ACCOUNT_EXISTS)
-
-    const invite = await inviteUser({
-      data: { accessToken: data.accessToken, email, role: 'member', satelliteId: null },
-    })
-    try {
-      await linkAccountToMember({
-        data: {
-          accessToken: data.accessToken,
-          userId: invite.invitation.invited_user_id as string,
-          memberId: reg.matched_member_id,
-        },
-      })
-    } catch (err) {
-      console.error('Error linking invited account to member:', err)
-      throw new Error('Login sent. Account not linked: link in Accounts.')
+    const [account] = await accountsOf(admin, [memberId], LOGIN_FAILED)
+    let login: { email: string; link: string | null }
+    if (data.resend) {
+      if (!account) throw new Error('Login not sent. Reload the list.')
+      login = await renewMemberLogin(admin, account, caller.userId)
+    } else {
+      if (account) throw new Error(RECORD_HAS_ACCOUNT)
+      const email = normalizeEmail(reg.email)
+      if (!email) throw new Error('Email address invalid.')
+      login = await createMemberLogin(admin, email, memberId, caller.userId)
     }
-    return { emailed: invite.emailed, actionLink: invite.actionLink, notice: invite.notice }
+
+    const emailed = login.link ? await emailMemberLogin(login.email, reg.first_name, login.link) : false
+    // Only an admin receives the raw link, and only when no email went out.
+    const actionLink = emailed ? null : shareableInviteLink(caller.role, login.link)
+    return { emailed, actionLink, notice: !emailed && !actionLink ? INVITE_EMAIL_FAILED : null }
   })
 
 // ============================================
