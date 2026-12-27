@@ -9,6 +9,7 @@ import { REGISTRATION_STEPS, registrationStepErrors } from '../../lib/registrati
 import { churchToday } from '../../lib/sessionSchedule'
 import { BirthdayField } from './BirthdayField'
 import { CirclePicker } from './CirclePicker'
+import { YearField } from './YearField'
 import { CONTROL, ErrorLine, Field, LABEL, controlProps } from './fields'
 
 const EMPTY = {
@@ -106,6 +107,11 @@ export function RegistrationForm({ qrToken, onClose }: RegistrationFormProps) {
     // Next checks this step only. Submit checks every step again.
     for (let at = step === LAST_STEP ? 0 : step; at <= step; at++) {
       const found = registrationStepErrors(at, form)
+      // The list starts later than the earliest year the shared rules accept.
+      const joined = form.yearJoined
+      if (at === LAST_STEP && !found.yearJoined && joined && !(joined.length === 4 && Number(joined) >= FIRST_JOINED_YEAR)) {
+        found.yearJoined = 'Year invalid.'
+      }
       if (Object.keys(found).length > 0) return showErrors(at, found)
     }
     if (step < LAST_STEP) return goTo(step + 1)
@@ -136,7 +142,6 @@ export function RegistrationForm({ qrToken, onClose }: RegistrationFormProps) {
 
   const circles = options?.satellites.find((s) => s.id === values.satelliteId)?.circles ?? []
   const thisYear = Number(churchToday().slice(0, 4))
-  const joinedYears = Array.from({ length: thisYear - FIRST_JOINED_YEAR + 1 }, (_, i) => thisYear - i)
 
   const input = (
     name: TextField,
@@ -248,19 +253,16 @@ export function RegistrationForm({ qrToken, onClose }: RegistrationFormProps) {
         </fieldset>
       )}
       <Field name="yearJoined" label="Year joined" optional error={errors.yearJoined}>
-        <select
-          {...controlProps('yearJoined', errors.yearJoined)}
+        <YearField
+          name="yearJoined"
+          placeholder="Not sure"
+          emptyLabel="Not sure"
+          min={FIRST_JOINED_YEAR}
+          max={thisYear}
           value={values.yearJoined}
-          onChange={set('yearJoined')}
-          className={CONTROL}
-        >
-          <option value="">Not sure</option>
-          {joinedYears.map((year) => (
-            <option key={year} value={year}>
-              {year}
-            </option>
-          ))}
-        </select>
+          error={errors.yearJoined}
+          onChange={(yearJoined) => update({ yearJoined })}
+        />
       </Field>
     </>
   )

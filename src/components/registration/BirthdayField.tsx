@@ -1,6 +1,9 @@
 import { daysInMonth } from '../../lib/registration'
+import { churchToday } from '../../lib/sessionSchedule'
 import { CONTROL, ErrorLine, LABEL, controlProps } from './fields'
+import { YearField } from './YearField'
 
+const FIRST_BIRTH_YEAR = 1920
 
 const MONTHS = [
   'January', 'February', 'March', 'April', 'May', 'June',
@@ -57,26 +60,23 @@ export function BirthdayField({ value, errors, onChange }: BirthdayFieldProps) {
   return (
     <fieldset>
       <legend className={LABEL}>Birthday</legend>
-      <div className="grid grid-cols-[1.6fr_1fr_1.2fr] gap-2">
+      <div className="grid grid-cols-[1.5fr_1fr_1.35fr] items-start gap-2">
         {select('birthdayMonth', 'Month', MONTHS.map((label, i) => ({ value: String(i + 1), label })))}
         {select('birthdayDay', 'Day', days.map((d) => ({ value: d, label: d })))}
-        <div>
+        <div className="min-w-0">
           <label htmlFor="reg-birthYear" className="sr-only">
             Year
           </label>
-          {/* Typed, not a list: four keys reach any year, a list needs a long scroll. */}
-          <input
-            {...controlProps('birthYear', errors.birthYear)}
+          <YearField
+            name="birthYear"
             required
-            type="text"
-            inputMode="numeric"
-            pattern="[0-9]{4}"
-            maxLength={4}
             autoComplete="bday-year"
             placeholder="Year"
+            min={FIRST_BIRTH_YEAR}
+            max={Number(churchToday().slice(0, 4))}
             value={value.birthYear}
-            onChange={(e) => change('birthYear', e.target.value.replace(/\D/g, '').slice(0, 4))}
-            className={CONTROL}
+            error={errors.birthYear}
+            onChange={(year) => change('birthYear', year)}
           />
         </div>
       </div>

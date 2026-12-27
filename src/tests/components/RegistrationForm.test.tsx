@@ -155,4 +155,52 @@ describe('registration step rules', () => {
     expect(daysInMonth('1900', '2')).toBe(28)
     expect(daysInMonth('', '')).toBe(31)
   })
+
+  it('filters birth years by prefix and fills the picked row', async () => {
+    await open()
+    const year = screen.getByLabelText('Year') as HTMLInputElement
+    const rows = () => screen.queryAllByRole('option').filter((o) => o.id.startsWith('reg-birthYear-'))
+    fireEvent.focus(year)
+    expect(rows().at(-1)?.textContent).toBe('1920')
+    type('Year', '198')
+    expect(rows().map((o) => o.textContent)).toEqual(
+      ['1989', '1988', '1987', '1986', '1985', '1984', '1983', '1982', '1981', '1980'],
+    )
+    fireEvent.click(screen.getByRole('option', { name: '1985' }))
+    expect(year.value).toBe('1985')
+    expect(year.getAttribute('aria-expanded')).toBe('false')
+  })
+
+  it('accepts a typed year and moves through the list by keyboard', async () => {
+    await open()
+    const year = screen.getByLabelText('Year') as HTMLInputElement
+    fireEvent.focus(year)
+    type('Year', '1975')
+    expect(year.value).toBe('1975')
+    expect(year.getAttribute('aria-expanded')).toBe('false')
+    fireEvent.keyDown(year, { key: 'ArrowDown' })
+    fireEvent.keyDown(year, { key: 'ArrowDown' })
+    fireEvent.keyDown(year, { key: 'Enter' })
+    expect(year.value).toBe('1974')
+    fireEvent.keyDown(year, { key: 'ArrowDown' })
+    fireEvent.keyDown(year, { key: 'Escape' })
+    expect(year.getAttribute('aria-expanded')).toBe('false')
+  })
+
+  it('clears year joined with Not sure and rejects a year before the list', async () => {
+    await open()
+    fillName()
+    fillContact()
+    type('Satellite', SAT)
+    const joined = screen.getByLabelText(/^Year joined/) as HTMLInputElement
+    type(/^Year joined/, '1985')
+    press('Submit registration')
+    expect(screen.getByText('Year invalid.')).toBeTruthy()
+    expect(submit).not.toHaveBeenCalled()
+    type(/^Year joined/, '2001')
+    expect(joined.value).toBe('2001')
+    fireEvent.click(joined)
+    fireEvent.click(screen.getByRole('option', { name: 'Not sure' }))
+    expect(joined.value).toBe('')
+  })
 })

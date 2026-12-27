@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { CONTROL, controlProps } from './fields'
+import { useListScroll } from './useListScroll'
 
 const NONE = { id: '', name: 'No circle' }
 
@@ -25,25 +26,7 @@ export function CirclePicker({ circles, value, disabled, hint, error, onChange }
   const matches = circles.filter((c) => c.name.toLowerCase().includes(q))
   const rows = [NONE, ...matches]
 
-  // The input moves to the top so the on-screen keyboard leaves the list visible.
-  // The keyboard resizes the viewport after focus, hence the second scroll.
-  useEffect(() => {
-    if (!open) return
-    const show = () => rootRef.current?.scrollIntoView?.({ block: 'start', behavior: 'smooth' })
-    show()
-    window.visualViewport?.addEventListener('resize', show)
-    return () => window.visualViewport?.removeEventListener('resize', show)
-  }, [open])
-
-  useEffect(() => {
-    const list = listRef.current
-    const row = list?.children[active] as HTMLElement | undefined
-    if (!list || !row) return
-    if (row.offsetTop < list.scrollTop) list.scrollTop = row.offsetTop
-    else if (row.offsetTop + row.offsetHeight > list.scrollTop + list.clientHeight) {
-      list.scrollTop = row.offsetTop + row.offsetHeight - list.clientHeight
-    }
-  }, [active])
+  useListScroll(open, active, rootRef, listRef)
 
   const show = () => {
     if (open) return
