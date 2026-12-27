@@ -15,6 +15,11 @@ const FUNCTIONS_DIR = resolve(process.cwd(), 'src/server/functions')
 const PUBLIC_SERVER_FUNCTIONS: Record<string, string> = {
   'attendance.ts:getCheckinSession': 'QR check-in page; keyed by the unguessable session qr_token',
   'attendance.ts:getPublicSessionDisplay': 'projectable QR screen; keyed by the qr_token, display fields only',
+  'memberRegistration.ts:getCheckinDevice':
+    'QR check-in page; keyed by the qr_token and the phone\'s own key, returns a first name at most',
+  'memberRegistration.ts:getRegistrationOptions': 'registration form lists; keyed by the qr_token, ids and names only',
+  'memberRegistration.ts:submitRegistration':
+    'registration form; keyed by the qr_token, limited per phone, answers linked or pending only',
   'memberClaims.ts:getSignupGroup': 'Quest Circle sign-up QR page; keyed by the unguessable signup token',
   'memberClaims.ts:submitClaimSignup': 'Quest Circle sign-up QR form; keyed by the signup token',
   'satellites.ts:getSatellites': 'satellite names; the satellites table is public-read',

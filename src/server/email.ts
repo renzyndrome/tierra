@@ -149,10 +149,93 @@ export function buildInviteEmailText(params: InviteEmailParams): string {
   ].join('\n')
 }
 
+// ============================================
+// MEMBER LOGIN (registration review)
+// ============================================
+
+export interface LoginEmailParams {
+  to: string
+  firstName: string | null
+  /** Set-password link. */
+  link: string
+  validForSeconds: number
+}
+
+export const LOGIN_EMAIL_SUBJECT = 'Quest Laguna account'
+
+/** "3 days", "1 hour", "10 minutes": the largest unit that divides evenly. */
+export function linkValidity(seconds: number): string {
+  const [size, unit] =
+    seconds % 86400 === 0 ? [86400, 'day'] : seconds % 3600 === 0 ? [3600, 'hour'] : [60, 'minute']
+  const n = Math.floor(seconds / size)
+  return `${n} ${unit}${n === 1 ? '' : 's'}`
+}
+
+function loginLines({ firstName, validForSeconds }: LoginEmailParams) {
+  const name = firstName?.trim()
+  return {
+    greeting: name ? `Hello ${name},` : 'Hello,',
+    what: 'Quest Laguna account ready.',
+    label: 'Set password:',
+    limit: `Single use, valid ${linkValidity(validForSeconds)}.`,
+    signOff: 'Quest Laguna',
+  }
+}
+
+export function buildLoginEmailText(params: LoginEmailParams): string {
+  const { greeting, what, label, limit, signOff } = loginLines(params)
+  return [greeting, '', what, '', label, params.link, '', limit, '', signOff].join('\n')
+}
+
+export function buildLoginEmailHtml(params: LoginEmailParams): string {
+  const { greeting, what, label, limit, signOff } = loginLines(params)
+  const p = 'margin:0 0 16px;line-height:1.5;color:#444;'
+  return `<!doctype html>
+<html>
+  <body style="margin:0;background:#f5f5f5;font-family:Arial,Helvetica,sans-serif;color:#1a1a1a;">
+    <div style="max-width:520px;margin:0 auto;padding:32px 16px;">
+      <div style="background:#ffffff;border-radius:16px;overflow:hidden;box-shadow:0 1px 4px rgba(0,0,0,.08);">
+        <div style="background:${BRAND};padding:24px 28px;">
+          <h1 style="margin:0;color:#ffffff;font-size:20px;">Quest Laguna</h1>
+        </div>
+        <div style="padding:28px;">
+          <p style="${p}">${escapeHtml(greeting)}</p>
+          <p style="${p}">${what}</p>
+          <p style="${p}">${label}<br />
+            <a href="${escapeAttr(params.link)}" style="word-break:break-all;color:${BRAND};">${escapeHtml(params.link)}</a>
+          </p>
+          <p style="${p}">${limit}</p>
+          <p style="margin:0;line-height:1.5;color:#444;">${signOff}</p>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>`
+}
+
 /**
  * Send the invite email through Resend. Throws on non-2xx.
  */
 export async function sendInviteEmail(params: InviteEmailParams): Promise<{ id: string }> {
+  return deliver({
+    to: params.to,
+    subject: inviteEmailSubject(params.variant),
+    html: buildInviteEmailHtml(params),
+    text: buildInviteEmailText(params),
+  })
+}
+
+/** Send the member login email. Throws on non-2xx. */
+export async function sendLoginEmail(params: LoginEmailParams): Promise<{ id: string }> {
+  return deliver({
+    to: params.to,
+    subject: LOGIN_EMAIL_SUBJECT,
+    html: buildLoginEmailHtml(params),
+    text: buildLoginEmailText(params),
+  })
+}
+
+async function deliver(message: { to: string; subject: string; html: string; text: string }): Promise<{ id: string }> {
   const apiKey = process.env.RESEND_API_KEY
   if (!apiKey) throw new Error('RESEND_API_KEY not configured')
   const from = process.env.RESEND_FROM || 'Quest Laguna <onboarding@resend.dev>'
@@ -165,10 +248,10 @@ export async function sendInviteEmail(params: InviteEmailParams): Promise<{ id: 
     },
     body: JSON.stringify({
       from,
-      to: [params.to],
-      subject: inviteEmailSubject(params.variant),
-      html: buildInviteEmailHtml(params),
-      text: buildInviteEmailText(params),
+      to: [message.to],
+      subject: message.subject,
+      html: message.html,
+      text: message.text,
     }),
   })
 

@@ -1,9 +1,11 @@
 // Public service check-in page — the QR target: /checkin/<qr_token>
 // Mobile-first, neutral church branding (no admin chrome). Two flows:
 //   * Signed-in user with a linked member profile -> one-tap self check-in.
-//   * Guest -> types name (+ optional email and "who invited you?"); matching is
+//   * Guest -> types name (+ optional email; inviter when first time); matching is
 //     invisible. The email is a matching hint for staff and the address for a
 //     later account invite.
+//   * Remembered phone -> one-tap check-in; a new phone may register after a
+//     check-in (see server/functions/memberRegistration.ts).
 // After check-in: a welcome to the service, then (when the session has a
 // prophetic prompt or word list) one prophetic word. The welcome and the word
 // fill the first screen; saving the word as an image sits one scroll below.
@@ -11,9 +13,15 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import { Check, ChevronDown } from 'lucide-react'
+import { PhoneFollowUp } from '../../components/registration/PhoneFollowUp'
+import { RegistrationForm } from '../../components/registration/RegistrationForm'
+import { WelcomeBack } from '../../components/registration/WelcomeBack'
 import { StoryShare } from '../../components/StoryShare'
 import { useAuth } from '../../components/AuthProvider'
 import { getCheckinSession, publicCheckIn } from '../../server/functions/attendance'
+import { getCheckinDevice, type CheckinDevice } from '../../server/functions/memberRegistration'
+import { forgetDeviceKey, getDeviceKey } from '../../lib/deviceKey'
+import { showSetupCard } from '../../lib/registration'
 import { checkinFormSchema } from '../../lib/validations'
 import { CHURCH_NAME, LOGO_PATH } from '../../lib/constants'
 import type { CheckinResult } from '../../lib/types'
@@ -60,6 +68,30 @@ function CheckinPage() {
   const [formError, setFormError] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [result, setResult] = useState<CheckinResult | null>(null)
+  const [firstTimer, setFirstTimer] = useState(false)
+  // undefined until the server has answered for this phone.
+  const [phone, setPhone] = useState<CheckinDevice | undefined>(undefined)
+  // How the check-in on screen was made: only a typed one offers phone setup.
+  const [typedCheckIn, setTypedCheckIn] = useState(false)
+  const [setup, setSetup] = useState<'closed' | 'open' | 'dismissed'>('closed')
+
+  const loadPhone = useCallback(async () => {
+    try {
+      let next = await getCheckinDevice({ data: { qrToken: token, deviceKey: getDeviceKey() } })
+      // A revoked key is dropped; the phone starts over as a new one.
+      if (next.state === 'revoked') {
+        forgetDeviceKey()
+        next = { state: 'new' }
+      }
+      setPhone(next)
+    } catch {
+      setPhone({ state: 'unavailable' })
+    }
+  }, [token])
+
+  useEffect(() => {
+    loadPhone()
+  }, [loadPhone])
 
   const loadSession = useCallback(async () => {
     setLoading(true)
@@ -81,7 +113,7 @@ function CheckinPage() {
 
   const submitGuest = async () => {
     setFormError('')
-    const parsed = checkinFormSchema.safeParse({ name, invitedBy, email })
+    const parsed = checkinFormSchema.safeParse({ name, invitedBy: firstTimer ? invitedBy : '', email })
     if (!parsed.success) {
       setFormError(parsed.error.issues[0]?.message ?? 'Details invalid. Check and retry.')
       return
@@ -94,8 +126,12 @@ function CheckinPage() {
           name: parsed.data.name,
           email: parsed.data.email || null,
           invitedBy: parsed.data.invitedBy || null,
+          firstTimer,
+          deviceKey: getDeviceKey(),
         },
       })
+      await loadPhone()
+      setTypedCheckIn(true)
       setResult(res)
     } catch (err) {
       setFormError(err instanceof Error ? err.message : 'Check-in failed. Retry.')
@@ -108,7 +144,8 @@ function CheckinPage() {
     setFormError('')
     setSubmitting(true)
     try {
-      const res = await publicCheckIn({ data: { qrToken: token, accessToken } })
+      const res = await publicCheckIn({ data: { qrToken: token, accessToken, deviceKey: getDeviceKey() } })
+      setTypedCheckIn(false)
       setResult(res)
     } catch (err) {
       setFormError(err instanceof Error ? err.message : 'Check-in failed. Retry.')
@@ -117,11 +154,81 @@ function CheckinPage() {
     }
   }
 
+  const submitOneTap = async () => {
+    setFormError('')
+    setSubmitting(true)
+    try {
+      const res = await publicCheckIn({ data: { qrToken: token, oneTap: true, deviceKey: getDeviceKey() } })
+      setTypedCheckIn(false)
+      setResult(res)
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Check-in failed. Retry.')
+      await loadPhone()
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  const forgetPhone = () => {
+    forgetDeviceKey()
+    setFormError('')
+    setPhone({ state: 'new' })
+  }
+
+  const guestForm = (
+    <GuestForm
+      name={name}
+      invitedBy={invitedBy}
+      email={email}
+      firstTimer={firstTimer}
+      setName={setName}
+      setInvitedBy={setInvitedBy}
+      setEmail={setEmail}
+      setFirstTimer={setFirstTimer}
+      onSubmit={submitGuest}
+      submitting={submitting}
+    />
+  )
+
+  const offerSetup =
+    typedCheckIn && setup === 'closed' && phone !== undefined && showSetupCard(phone.state, firstTimer)
+  const followUp =
+    result && (phone?.state === 'pending' || offerSetup) ? (
+      <PhoneFollowUp
+        pending={phone?.state === 'pending'}
+        onSetUp={() => setSetup('open')}
+        onDismiss={() => setSetup('dismissed')}
+      />
+    ) : null
+
+  if (setup === 'open') {
+    return (
+      <div className="min-h-screen flex flex-col items-center bg-gradient-to-br from-[#1A0A0E] via-[#2D1218] to-[#6B0F2B] px-4 py-10">
+        <div className="w-full max-w-md">
+          <Brand />
+          <RegistrationForm
+            qrToken={token}
+            onClose={async () => {
+              await loadPhone()
+              setSetup('dismissed')
+            }}
+          />
+          <SiteFooter />
+        </div>
+      </div>
+    )
+  }
+
   if (result && info && result.propheticWord) {
     return result.propheticWord.kind === 'message' ? (
-      <MessageScreen result={result} text={result.propheticWord.text} serviceName={info.serviceName} />
+      <MessageScreen
+        result={result}
+        text={result.propheticWord.text}
+        serviceName={info.serviceName}
+        followUp={followUp}
+      />
     ) : (
-      <WordScreen result={result} word={result.propheticWord} serviceName={info.serviceName} />
+      <WordScreen result={result} word={result.propheticWord} serviceName={info.serviceName} followUp={followUp} />
     )
   }
 
@@ -131,10 +238,13 @@ function CheckinPage() {
         <Brand />
 
         {result && info ? (
-          <CheckedInLine result={result} serviceName={info.serviceName} large />
+          <>
+            <CheckedInLine result={result} serviceName={info.serviceName} large />
+            {followUp}
+          </>
         ) : (
           <div className="bg-white rounded-2xl shadow-2xl overflow-hidden">
-            {loading || authLoading ? (
+            {loading || authLoading || phone === undefined ? (
               <div className="p-10 text-center">
                 <div className="w-10 h-10 border-4 border-[#8B1538] border-t-transparent rounded-full animate-spin mx-auto mb-4" />
                 <p className="text-gray-500">Loading…</p>
@@ -195,28 +305,17 @@ function CheckinPage() {
                       {submitting ? 'Checking in…' : 'Mark attendance'}
                     </button>
                     <p className="text-center text-xs text-gray-400">Different person: use the form below.</p>
-                    <GuestForm
-                      name={name}
-                      invitedBy={invitedBy}
-                      email={email}
-                      setName={setName}
-                      setInvitedBy={setInvitedBy}
-                      setEmail={setEmail}
-                      onSubmit={submitGuest}
-                      submitting={submitting}
-                    />
+                    {guestForm}
                   </div>
-                ) : (
-                  <GuestForm
-                    name={name}
-                    invitedBy={invitedBy}
-                    email={email}
-                    setName={setName}
-                    setInvitedBy={setInvitedBy}
-                    setEmail={setEmail}
-                    onSubmit={submitGuest}
+                ) : phone.state === 'linked' ? (
+                  <WelcomeBack
+                    firstName={phone.firstName}
                     submitting={submitting}
+                    onCheckIn={submitOneTap}
+                    onForget={forgetPhone}
                   />
+                ) : (
+                  guestForm
                 )}
 
                 {formError && (
@@ -264,9 +363,11 @@ interface GuestFormProps {
   name: string
   invitedBy: string
   email: string
+  firstTimer: boolean
   setName: (v: string) => void
   setInvitedBy: (v: string) => void
   setEmail: (v: string) => void
+  setFirstTimer: (v: boolean) => void
   onSubmit: () => void
   submitting: boolean
 }
@@ -275,9 +376,11 @@ function GuestForm({
   name,
   invitedBy,
   email,
+  firstTimer,
   setName,
   setInvitedBy,
   setEmail,
+  setFirstTimer,
   onSubmit,
   submitting,
 }: GuestFormProps) {
@@ -338,32 +441,44 @@ function GuestForm({
           autoCapitalize="none"
           autoCorrect="off"
           spellCheck={false}
-          enterKeyHint="next"
-          onKeyDown={nextOnEnter(invitedRef)}
+          enterKeyHint={firstTimer ? 'next' : 'go'}
+          onKeyDown={firstTimer ? nextOnEnter(invitedRef) : undefined}
           aria-describedby="checkin-email-hint"
           className={field}
         />
         <p id="checkin-email-hint" className="mt-1 text-xs text-gray-400">For a church account setup soon.</p>
       </div>
-      <div>
-        <label htmlFor="checkin-invited-by" className="block text-sm font-medium text-gray-700 mb-1">
-          Who invited you? <span className="text-gray-400 font-normal">(optional)</span>
-        </label>
+      <label htmlFor="checkin-first-timer" className="flex min-h-11 items-center gap-3 text-sm font-medium text-gray-700">
         <input
-          ref={invitedRef}
-          id="checkin-invited-by"
-          type="text"
-          value={invitedBy}
-          onChange={(e) => setInvitedBy(e.target.value)}
-          placeholder="Inviter name"
-          autoComplete="off"
-          autoCapitalize="words"
-          autoCorrect="off"
-          spellCheck={false}
-          enterKeyHint="go"
-          className={field}
+          id="checkin-first-timer"
+          type="checkbox"
+          checked={firstTimer}
+          onChange={(e) => setFirstTimer(e.target.checked)}
+          className="h-5 w-5 accent-[#8B1538]"
         />
-      </div>
+        First time here
+      </label>
+      {firstTimer && (
+        <div>
+          <label htmlFor="checkin-invited-by" className="block text-sm font-medium text-gray-700 mb-1">
+            Who invited you <span className="text-gray-400 font-normal">(optional)</span>
+          </label>
+          <input
+            ref={invitedRef}
+            id="checkin-invited-by"
+            type="text"
+            value={invitedBy}
+            onChange={(e) => setInvitedBy(e.target.value)}
+            placeholder="Inviter name"
+            autoComplete="off"
+            autoCapitalize="words"
+            autoCorrect="off"
+            spellCheck={false}
+            enterKeyHint="go"
+            className={field}
+          />
+        </div>
+      )}
       <button
         type="submit"
         disabled={submitting}
@@ -410,7 +525,17 @@ function wordSizeClass(text: string): string {
   return 'text-[28px] leading-[1.3]'
 }
 
-function WordScreen({ result, word, serviceName }: { result: CheckinResult; word: PropheticWord; serviceName: string }) {
+function WordScreen({
+  result,
+  word,
+  serviceName,
+  followUp,
+}: {
+  result: CheckinResult
+  word: PropheticWord
+  serviceName: string
+  followUp: React.ReactNode
+}) {
   const saveSection = useRef<HTMLDivElement>(null)
   const longWord = word.text.length > 220
   const story = useMemo(
@@ -445,6 +570,7 @@ function WordScreen({ result, word, serviceName }: { result: CheckinResult; word
               {word.reference && <p className="mt-2 text-xs text-white/60">Prophetic word</p>}
             </figure>
           </div>
+          {followUp}
           <button
             type="button"
             onClick={() => saveSection.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
@@ -467,7 +593,17 @@ function WordScreen({ result, word, serviceName }: { result: CheckinResult; word
 
 // A welcome message (e.g. for a retreat) in place of a prophetic word: the same
 // first screen, the whole message with its line breaks, no image to save.
-function MessageScreen({ result, text, serviceName }: { result: CheckinResult; text: string; serviceName: string }) {
+function MessageScreen({
+  result,
+  text,
+  serviceName,
+  followUp,
+}: {
+  result: CheckinResult
+  text: string
+  serviceName: string
+  followUp: React.ReactNode
+}) {
   const { heading, paragraphs } = messageParts(text)
   return (
     <div className="min-h-screen bg-gradient-to-br from-[#1A0A0E] via-[#2D1218] to-[#6B0F2B] px-4">
@@ -488,6 +624,7 @@ function MessageScreen({ result, text, serviceName }: { result: CheckinResult; t
                 ))}
               </div>
             </div>
+            {followUp}
           </div>
         </section>
         <div className="pb-10 pt-4">

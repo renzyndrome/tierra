@@ -13,7 +13,7 @@
 //      and returning a shareable link the caller can pass on manually.
 
 import { createServerAdminClient } from '../lib/supabase'
-import { isResendConfigured, sendInviteEmail, type InviteEmailParams } from './email'
+import { isResendConfigured, sendInviteEmail, sendLoginEmail, type InviteEmailParams } from './email'
 
 type AdminClient = ReturnType<typeof createServerAdminClient>
 
@@ -164,4 +164,55 @@ export async function resendConfirmLink(
   })
   if (linkErr || !link) throw new Error(invErr.message)
   return { emailed: false, actionLink: link.properties?.action_link ?? null }
+}
+
+// ============================================
+// MEMBER LOGIN (registration review)
+// ============================================
+
+/**
+ * Lifetime of an emailed link. Set by the Supabase Auth "Email OTP expiration"
+ * setting, which the API does not report: AUTH_LINK_TTL_SECONDS mirrors it.
+ * Default: the Supabase default, one hour.
+ */
+export function authLinkTtlSeconds(): number {
+  const value = Number(process.env.AUTH_LINK_TTL_SECONDS)
+  return Number.isInteger(value) && value >= 60 ? value : 3600
+}
+
+/**
+ * A single-use set-password link. 'invite' creates the account, 'recovery' is
+ * for an existing one. Supabase sends no email for a generated link.
+ */
+export async function setPasswordLink(
+  admin: AdminClient,
+  type: 'invite' | 'recovery',
+  email: string,
+  metadata?: Record<string, unknown>,
+): Promise<{ userId: string; link: string | null }> {
+  const redirectTo = appRedirectUrl()
+  const { data, error } = await admin.auth.admin.generateLink(
+    type === 'invite'
+      ? { type, email, options: { data: metadata, redirectTo } }
+      : { type, email, options: { redirectTo } },
+  )
+  if (error || !data?.user) {
+    console.error('Error generating sign-in link:', error)
+    throw new Error('Login not sent. Retry.')
+  }
+  const tokenHash = data.properties?.hashed_token
+  const link = (tokenHash && appConfirmUrl(tokenHash, type)) || data.properties?.action_link || null
+  return { userId: data.user.id, link }
+}
+
+/** False when the email service is not configured or the send fails. */
+export async function emailMemberLogin(to: string, firstName: string | null, link: string): Promise<boolean> {
+  if (!isResendConfigured()) return false
+  try {
+    await sendLoginEmail({ to, firstName, link, validForSeconds: authLinkTtlSeconds() })
+    return true
+  } catch (err) {
+    console.error('Error sending login email:', err)
+    return false
+  }
 }

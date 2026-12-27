@@ -31,6 +31,7 @@ let calls: Call[] = []
 let users: Record<string, string> = {}
 let failures: Record<string, { code: string; message: string }> = {}
 let options: Options = {}
+let hooks: Record<string, () => void> = {}
 let nextId = 1000
 
 const like = (value: unknown, pattern: string) =>
@@ -208,7 +209,14 @@ class Query implements PromiseLike<any> {
     resolve?: ((value: any) => A | PromiseLike<A>) | null,
     reject?: ((reason: unknown) => B | PromiseLike<B>) | null,
   ): PromiseLike<A | B> {
-    return new Promise((done) => done(this.run())).then(resolve, reject)
+    const key = `${this.call.table}:${this.call.op}`
+    return new Promise((done) => {
+      const result = this.run()
+      const hook = hooks[key]
+      delete hooks[key]
+      hook?.()
+      done(result)
+    }).then(resolve, reject)
   }
 }
 
@@ -236,6 +244,7 @@ export const db = {
     calls = []
     users = {}
     failures = {}
+    hooks = {}
     options = opts
     nextId = 1000
   },
@@ -245,6 +254,10 @@ export const db = {
   calls: (): Call[] => calls,
   /** Queries that changed data. */
   writes: (): Call[] => calls.filter((c) => c.op !== 'select'),
+  /** Run once after the next such query, to act as a concurrent request. */
+  after(table: string, op: Call['op'], hook: () => void) {
+    hooks[`${table}:${op}`] = hook
+  },
   fail(table: string, op: Call['op'], code = 'XX000') {
     failures[`${table}:${op}`] = { code, message: 'down' }
   },
