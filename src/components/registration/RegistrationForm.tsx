@@ -169,7 +169,7 @@ export function RegistrationForm({ qrToken, onClose }: RegistrationFormProps) {
             )}
             {field('birthdayDay', 'Birth day', <input {...props('birthdayDay')} type="text" inputMode="numeric" maxLength={2} />)}
           </div>
-          {field('birthYear', 'Birth year (optional)', <input {...props('birthYear')} type="text" inputMode="numeric" maxLength={4} />)}
+          {field('birthYear', 'Birth year', <input {...props('birthYear')} type="text" inputMode="numeric" maxLength={4} required />)}
           {field('phone', 'Mobile number', <input {...props('phone')} type="tel" inputMode="tel" autoComplete="tel" />)}
           {field('email', 'Email address', <input {...props('email')} type="email" inputMode="email" autoComplete="email" autoCapitalize="none" />)}
           {field(

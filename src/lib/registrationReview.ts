@@ -8,8 +8,9 @@ import {
   type ClaimCandidateMember,
   type ClaimContext,
 } from './memberClaim'
-import { nameMatchConfidence, normalizeEmail, normalizePhone } from './nameMatch'
+import { AUTO_MATCH_CONFIDENCE, nameMatchConfidence, normalizeEmail, normalizePhone } from './nameMatch'
 import { cleanPart, composeName } from './nameParts'
+import { isoDate } from './registration'
 import type { MemberRegistration, RegistrationCandidate } from './registrationTypes'
 
 export const REGISTRATION_ALREADY_RESOLVED = 'Registration already resolved. Reload the list.'
@@ -77,24 +78,14 @@ export interface LinkPlan {
   ministryIds: string[]
 }
 
-const pad = (n: number) => String(n).padStart(2, '0')
-
-function validDate(year: number, month: number, day: number): string | null {
-  const date = new Date(Date.UTC(year, month - 1, day))
-  if (date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return null
-  return `${year}-${pad(month)}-${pad(day)}`
-}
-
-/** YYYY-MM-DD from the answers; null without a year or for a date that does not exist. */
+/** YYYY-MM-DD from the answers; null for a date that does not exist. */
 export function registrationBirthday(reg: MemberRegistration): string | null {
-  return reg.birth_year ? validDate(reg.birth_year, reg.birthday_month, reg.birthday_day) : null
+  return isoDate(reg.birth_year, reg.birthday_month, reg.birthday_day)
 }
 
-/** The birthday to write: the answered year, else the year already on the record. */
+/** The answered birthday, when it differs from the record. */
 function birthdayToWrite(reg: MemberRegistration, current: string | null): string | null {
-  const year = reg.birth_year ?? (current ? Number(current.slice(0, 4)) : null)
-  if (!year) return null
-  const next = validDate(year, reg.birthday_month, reg.birthday_day)
+  const next = registrationBirthday(reg)
   return next && next !== current?.slice(0, 10) ? next : null
 }
 
@@ -229,16 +220,7 @@ export function rankCandidates(
   const name = composeName({ first_name: reg.first_name, last_name: reg.last_name })
   return directory
     .map((member) => {
-      // Without a year, month and day alone count as the same birthday.
-      const birthday = reg.birth_year
-        ? registrationBirthday(reg)
-        : member.birthday && sameDay(reg, member.birthday)
-      const submission = {
-        name,
-        email: reg.email,
-        phone: reg.phone,
-        birthday,
-      }
+      const submission = { name, email: reg.email, phone: reg.phone, birthday: registrationBirthday(reg) }
       return { member, ...scoreClaimCandidate(submission, member, ctx) }
     })
     .filter((c) => c.score >= CLAIM_SHOW_THRESHOLD)
@@ -254,9 +236,50 @@ export function rankCandidates(
     }))
 }
 
-/** The record's birthday when month and day match the answers, else null. */
-function sameDay(reg: MemberRegistration, birthday: string): string | null {
-  return birthday.slice(5, 10) === `${pad(reg.birthday_month)}-${pad(reg.birthday_day)}` ? birthday : null
+export interface DisciplerCandidate {
+  id: string
+  name: string
+  satellite_name: string | null
+  score: number
+}
+
+const DISCIPLER_SHOW_SCORE = 0.5
+const DISCIPLER_MAX_CANDIDATES = 3
+
+/** Records whose name is close to the typed discipler name, best first. Admin side only. */
+export function rankDisciplers(
+  typed: string | null,
+  directory: readonly ClaimCandidateMember[],
+  satelliteNames: ReadonlyMap<string, string>,
+): DisciplerCandidate[] {
+  return directory
+    .map((member) => ({ member, score: nameMatchConfidence(typed, member.name) }))
+    .filter((c) => c.score >= DISCIPLER_SHOW_SCORE)
+    .sort((a, b) => b.score - a.score || a.member.name.localeCompare(b.member.name))
+    .slice(0, DISCIPLER_MAX_CANDIDATES)
+    .map(({ member, score }) => ({
+      id: member.id,
+      name: member.name,
+      satellite_name: member.satellite_id ? satelliteNames.get(member.satellite_id) ?? null : null,
+      score: Number(score.toFixed(3)),
+    }))
+}
+
+/** The only confident candidate, unless it is the record being linked. */
+export function disciplerPrefill(
+  candidates: readonly DisciplerCandidate[],
+  memberId?: string,
+): { id: string; name: string } | null {
+  const strong = candidates.filter((c) => c.score >= AUTO_MATCH_CONFIDENCE)
+  if (strong.length !== 1 || strong[0].id === memberId) return null
+  return { id: strong[0].id, name: strong[0].name }
+}
+
+/** Fields ticked when the Link dialog opens. */
+export function defaultTicks(diffs: readonly RegistrationFieldDiff[], hasDiscipler: boolean): RegistrationField[] {
+  return diffs
+    .filter((d) => d.defaultTicked || (d.field === 'discipler' && hasDiscipler && d.current === ''))
+    .map((d) => d.field)
 }
 
 export interface DeviceCheckin {

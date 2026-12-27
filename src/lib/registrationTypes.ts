@@ -23,7 +23,7 @@ export interface MemberRegistration {
   last_name: string
   birthday_month: number
   birthday_day: number
-  birth_year: number | null
+  birth_year: number
   phone: string
   email: string
   satellite_id: string | null

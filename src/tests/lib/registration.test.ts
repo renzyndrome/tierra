@@ -1,7 +1,6 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import {
   registrationSchema,
-  sameMonthDay,
   passesAutoLink,
   pickAutoLink,
   topRegistrationScore,
@@ -17,7 +16,7 @@ const form = {
   lastName: 'Sample',
   birthdayMonth: '3',
   birthdayDay: '14',
-  birthYear: '',
+  birthYear: '1990',
   phone: '0917 000 0001',
   email: 'testa@example.com',
   satelliteId: '00000000-0000-4000-8000-000000000001',
@@ -44,7 +43,7 @@ describe('registrationSchema', () => {
     expect(submission).toMatchObject({
       birthdayMonth: 3,
       birthdayDay: 14,
-      birthYear: null,
+      birthYear: 1990,
       cellGroupId: null,
       disciplerName: null,
       yearJoined: null,
@@ -60,60 +59,80 @@ describe('registrationSchema', () => {
     ['phone', 'abcdefghijk'],
     ['email', 'testa@'],
     ['satelliteId', ''],
+    ['birthYear', ''],
     ['birthYear', '1800'],
+    ['birthYear', '1899'],
+    ['birthYear', '90'],
+    ['birthYear', '1.99e3'],
+    ['birthYear', String(new Date().getFullYear() + 1)],
   ])('rejects %s "%s"', (field, value) => {
     const parsed = registrationSchema.safeParse({ ...form, [field]: value })
     expect(parsed.success).toBe(false)
     expect(parsed.error?.issues[0].path[0]).toBe(field)
   })
 
-  it('rejects a day outside the month and accepts 29 February', () => {
-    expect(registrationSchema.safeParse({ ...form, birthdayMonth: '4', birthdayDay: '31' }).success).toBe(false)
-    expect(registrationSchema.safeParse({ ...form, birthdayMonth: '2', birthdayDay: '29' }).success).toBe(true)
+  it('accepts only a real date for the given year', () => {
+    const ok = (birthYear: string, birthdayMonth: string, birthdayDay: string) =>
+      registrationSchema.safeParse({ ...form, birthYear, birthdayMonth, birthdayDay }).success
+    expect(ok('1990', '2', '31')).toBe(false)
+    expect(ok('1990', '4', '31')).toBe(false)
+    expect(ok('1990', '2', '29')).toBe(false)
+    expect(ok('1992', '2', '29')).toBe(true)
+    expect(ok('1900', '1', '1')).toBe(true)
+  })
+
+  it('rejects a date after today in Manila', () => {
+    vi.useFakeTimers()
+    // 27 December in UTC, already 28 December in Manila.
+    vi.setSystemTime(new Date('2026-12-27T20:00:00Z'))
+    const day = (birthdayDay: string) =>
+      registrationSchema.safeParse({ ...form, birthYear: '2026', birthdayMonth: '12', birthdayDay }).success
+    expect(day('28')).toBe(true)
+    expect(day('29')).toBe(false)
+    vi.useRealTimers()
   })
 })
 
 describe('auto-link rules', () => {
-  it('compares birthday month and day only', () => {
-    expect(sameMonthDay('1990-03-14', 3, 14)).toBe(true)
-    expect(sameMonthDay('1990-03-15', 3, 14)).toBe(false)
-    expect(sameMonthDay(null, 3, 14)).toBe(false)
-  })
-
   it('needs a proof besides the name', () => {
     expect(passesAutoLink(submission, member())).toBe(false)
   })
 
   it.each([
-    ['birthday', { birthday: '1985-03-14' }],
+    ['birthday', { birthday: '1990-03-14' }],
     ['phone', { phone: '+63 917 000 0001' }],
     ['email', { email: 'TESTA@example.com' }],
   ])('passes on name plus %s', (_, over) => {
     expect(passesAutoLink(submission, member(over))).toBe(true)
   })
 
+  it('needs the full birthday, year included', () => {
+    expect(passesAutoLink(submission, member({ birthday: '1985-03-14' }))).toBe(false)
+    expect(passesAutoLink(submission, member({ birthday: '1990-03-15' }))).toBe(false)
+  })
+
   it('needs a confident name even with every proof', () => {
-    const other = member({ name: 'Other Person', birthday: '1985-03-14', email: 'testa@example.com' })
+    const other = member({ name: 'Other Person', birthday: '1990-03-14', email: 'testa@example.com' })
     expect(passesAutoLink(submission, other)).toBe(false)
   })
 
   it('links the only passing record', () => {
-    const records = [member({ birthday: '1985-03-14' }), member({ id: 'm2' })]
+    const records = [member({ birthday: '1990-03-14' }), member({ id: 'm2' })]
     expect(pickAutoLink(submission, records)?.id).toBe('m1')
   })
 
   it('links nothing when two records pass', () => {
-    const records = [member({ birthday: '1985-03-14' }), member({ id: 'm2', phone: '09170000001' })]
+    const records = [member({ birthday: '1990-03-14' }), member({ id: 'm2', phone: '09170000001' })]
     expect(pickAutoLink(submission, records)).toBeNull()
   })
 
   it('links nothing when the passing record is archived', () => {
-    expect(pickAutoLink(submission, [member({ birthday: '1985-03-14', is_archived: true })])).toBeNull()
+    expect(pickAutoLink(submission, [member({ birthday: '1990-03-14', is_archived: true })])).toBeNull()
   })
 
   it('scores the best un-archived record, null when none is close', () => {
     expect(topRegistrationScore(submission, [member()])).toBeCloseTo(0.85)
-    expect(topRegistrationScore(submission, [member({ birthday: '1985-03-14' })])).toBeCloseTo(0.95)
+    expect(topRegistrationScore(submission, [member({ birthday: '1990-03-14' })])).toBeCloseTo(0.95)
     expect(topRegistrationScore(submission, [member({ is_archived: true })])).toBeNull()
     expect(topRegistrationScore(submission, [member({ name: 'Zed Other' })])).toBeNull()
   })

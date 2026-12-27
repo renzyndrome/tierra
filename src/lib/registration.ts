@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { CLAIM_SHOW_THRESHOLD, scoreClaimCandidate, type ClaimCandidateMember } from './memberClaim'
 import { AUTO_MATCH_CONFIDENCE, nameMatchConfidence, normalizeEmail, normalizePhone } from './nameMatch'
 import type { RegistrationStatus } from './registrationTypes'
+import { churchToday } from './sessionSchedule'
 
 export const REGISTRATIONS_PER_DAY = 3
 
@@ -28,6 +29,24 @@ const optionalYear = (message: string) =>
       .optional(),
   ).transform((v) => v ?? null)
 
+// Exactly four digits, so "90" or "1.99e3" never passes as a year.
+const birthYear = z.preprocess(
+  (v) => (blankToUndefined(v) === undefined ? undefined : /^\d{4}$/.test(String(v).trim()) ? Number(v) : NaN),
+  z
+    .number({ error: (issue) => (issue.input === undefined ? 'Birth year required.' : 'Birth year invalid.') })
+    .min(EARLIEST_YEAR, 'Birth year invalid.')
+    .refine((y) => y <= Number(churchToday().slice(0, 4)), 'Birth year invalid.'),
+)
+
+const pad = (n: number) => String(n).padStart(2, '0')
+
+/** YYYY-MM-DD, or null for a date that does not exist. */
+export function isoDate(year: number, month: number, day: number): string | null {
+  const date = new Date(Date.UTC(year, month - 1, day))
+  if (date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return null
+  return `${year}-${pad(month)}-${pad(day)}`
+}
+
 const requiredName = (message: string) => z.string({ message }).trim().min(1, message).max(60, message)
 
 export const registrationSchema = z
@@ -36,7 +55,7 @@ export const registrationSchema = z
     lastName: requiredName('Last name required.'),
     birthdayMonth: wholeNumber(1, 12, 'Birth month required.'),
     birthdayDay: wholeNumber(1, 31, 'Birth day required.'),
-    birthYear: optionalYear('Birth year invalid.'),
+    birthYear,
     phone: z
       .string({ message: 'Mobile number required.' })
       .trim()
@@ -59,9 +78,11 @@ export const registrationSchema = z
     yearJoined: optionalYear('Year joined invalid.'),
   })
   .superRefine((v, ctx) => {
-    // 2000 is a leap year, so 29 February passes.
-    if (v.birthdayDay > new Date(2000, v.birthdayMonth, 0).getDate()) {
+    const birthday = isoDate(v.birthYear, v.birthdayMonth, v.birthdayDay)
+    if (!birthday) {
       ctx.addIssue({ code: 'custom', path: ['birthdayDay'], message: 'Birth day invalid.' })
+    } else if (birthday > churchToday()) {
+      ctx.addIssue({ code: 'custom', path: ['birthdayDay'], message: 'Birthday in the future.' })
     }
   })
 
@@ -74,10 +95,7 @@ export interface RegistrationMember extends ClaimCandidateMember {
 
 const fullName = (r: Pick<Registration, 'firstName' | 'lastName'>) => `${r.firstName} ${r.lastName}`
 
-export function sameMonthDay(birthday: string | null, month: number, day: number): boolean {
-  if (!birthday) return false
-  return Number(birthday.slice(5, 7)) === month && Number(birthday.slice(8, 10)) === day
-}
+const birthdayOf = (r: Registration) => isoDate(r.birthYear, r.birthdayMonth, r.birthdayDay)
 
 /** A confident name plus at least one proof equal to the record. */
 export function passesAutoLink(r: Registration, member: RegistrationMember): boolean {
@@ -85,7 +103,7 @@ export function passesAutoLink(r: Registration, member: RegistrationMember): boo
   const phone = normalizePhone(r.phone)
   const email = normalizeEmail(r.email)
   return (
-    sameMonthDay(member.birthday, r.birthdayMonth, r.birthdayDay) ||
+    member.birthday?.slice(0, 10) === birthdayOf(r) ||
     (phone !== null && normalizePhone(member.phone) === phone) ||
     (email !== null && normalizeEmail(member.email) === email)
   )
@@ -107,9 +125,8 @@ export function topRegistrationScore(
   const scores = members
     .filter((m) => !m.is_archived)
     .map((m) => {
-      // The birth year is optional here, so month and day decide the bonus.
-      const birthday = sameMonthDay(m.birthday, r.birthdayMonth, r.birthdayDay) ? m.birthday : null
-      return scoreClaimCandidate({ name: fullName(r), email: r.email, phone: r.phone, birthday }, m, ctx).score
+      const submission = { name: fullName(r), email: r.email, phone: r.phone, birthday: birthdayOf(r) }
+      return scoreClaimCandidate(submission, m, ctx).score
     })
     .filter((score) => score >= CLAIM_SHOW_THRESHOLD)
   return scores.length > 0 ? Math.max(...scores) : null

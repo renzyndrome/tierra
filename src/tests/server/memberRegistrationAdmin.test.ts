@@ -113,6 +113,22 @@ describe('getRegistrations', () => {
   })
 })
 
+describe('discipler candidates', () => {
+  it('returns un-archived record matches for the typed name', async () => {
+    seed()
+    db.rows('member_registrations')[0].discipler_name = 'Guide Person'
+    db.rows('members').push(
+      { id: uuid(30), name: 'Guide Person', satellite_id: null, is_archived: false },
+      { id: uuid(31), name: 'Guide Person', satellite_id: null, is_archived: true },
+    )
+    const { accessToken } = signIn({ role: 'admin' })
+    const page = await getRegistrations({ data: { accessToken, status: 'pending', page: 0 } })
+    expect(page.items[0].discipler_candidates).toEqual([
+      { id: uuid(30), name: 'Guide Person', satellite_name: null, score: 1 },
+    ])
+  })
+})
+
 describe('removeMemberDevice', () => {
   it('sets revoked_at once', async () => {
     seed()

@@ -2,6 +2,9 @@ import { describe, it, expect } from 'vitest'
 import {
   buildLinkPlan,
   canSendLogin,
+  defaultTicks,
+  disciplerPrefill,
+  rankDisciplers,
   fieldDiffs,
   newMemberFields,
   planAttendanceMoves,
@@ -77,7 +80,6 @@ const fields = (r: MemberRegistration, m: MemberSnapshot) => fieldDiffs(r, m, na
 describe('registrationBirthday', () => {
   it('builds a date only from a full valid answer', () => {
     expect(registrationBirthday(reg())).toBe('1990-03-05')
-    expect(registrationBirthday(reg({ birth_year: null }))).toBeNull()
     expect(registrationBirthday(reg({ birthday_month: 2, birthday_day: 30 }))).toBeNull()
   })
 })
@@ -109,10 +111,9 @@ describe('fieldDiffs', () => {
     expect(diffs.find((d) => d.field === 'ministries')?.submitted).toBe('Media')
   })
 
-  it('offers no birthday without a year when the record has none', () => {
-    expect(fields(reg({ birth_year: null }), record({ birthday: null }))).not.toContain('birthday')
-    expect(fields(reg({ birth_year: null }), record({ birthday: '1985-03-05' }))).not.toContain('birthday')
-    expect(fields(reg({ birth_year: null }), record({ birthday: '1985-04-04' }))).toContain('birthday')
+  it('offers the full birthday when only the year differs', () => {
+    const diff = fieldDiffs(reg(), record({ birthday: '1985-03-05' }), names).find((d) => d.field === 'birthday')
+    expect(diff).toMatchObject({ submitted: '1990-03-05', current: '1985-03-05' })
   })
 
   it('hides the discipler when the typed name is the current discipler', () => {
@@ -136,11 +137,6 @@ describe('buildLinkPlan', () => {
     expect(buildLinkPlan(reg(), record(), ['phone', 'email'], null).patch).toEqual({})
   })
 
-  it('keeps the record year for a birthday without a year', () => {
-    const plan = buildLinkPlan(reg({ birth_year: null }), record({ birthday: '1985-04-04' }), ['birthday'], null)
-    expect(plan.patch).toEqual({ birthday: '1985-03-05' })
-  })
-
   it('writes the picked discipler', () => {
     expect(buildLinkPlan(reg(), record(), ['discipler'], 'm2').patch).toEqual({ discipler_id: 'm2' })
   })
@@ -160,9 +156,9 @@ describe('newMemberFields', () => {
     })
   })
 
-  it('leaves unknown dates and discipler empty', () => {
-    expect(newMemberFields(reg({ birth_year: null, year_joined: null }), null)).toMatchObject({
-      birthday: null, joined_date: null, discipler_id: null,
+  it('leaves an unknown joined date and discipler empty', () => {
+    expect(newMemberFields(reg({ year_joined: null }), null)).toMatchObject({
+      joined_date: null, discipler_id: null,
     })
   })
 })
@@ -186,10 +182,59 @@ describe('rankCandidates', () => {
     expect(result.map((c) => c.id)).not.toContain('m3')
   })
 
-  it('counts a birthday on month and day when the year is not given', () => {
-    const directory = [member('m1', 'Testa Sample', { birthday: '1970-03-05' })]
-    const [top] = rankCandidates(reg({ birth_year: null }), directory, ctx, names.satellites)
-    expect(top.reasons).toContain('birthday_match')
+  it('counts a birthday only for the full date', () => {
+    const reasons = (birthday: string) =>
+      rankCandidates(reg(), [member('m1', 'Testa Sample', { birthday })], ctx, names.satellites)[0].reasons
+    expect(reasons('1990-03-05')).toContain('birthday_match')
+    expect(reasons('1970-03-05')).not.toContain('birthday_match')
+  })
+})
+
+describe('rankDisciplers', () => {
+  const person = (id: string, name: string, satellite_id: string | null = null): ClaimCandidateMember => ({
+    id, name, email: null, phone: null, birthday: null, satellite_id,
+  })
+
+  it('returns at most 3 records scoring 0.5 or more, best first', () => {
+    const directory = [
+      person('a', 'Guide Other'),
+      person('b', 'Guide Person', 'sat-new'),
+      person('c', 'Guide Middle Person'),
+      person('d', 'Guide Third'),
+      person('e', 'Nobody Else'),
+    ]
+    const result = rankDisciplers('guide person', directory, names.satellites)
+    expect(result.map((c) => c.id)).toEqual(['b', 'c', 'a'])
+    expect(result[0]).toEqual({ id: 'b', name: 'Guide Person', satellite_name: 'North', score: 1 })
+  })
+
+  it('returns nothing for a blank or unknown name', () => {
+    expect(rankDisciplers(null, [person('a', 'Guide Person')], names.satellites)).toEqual([])
+    expect(rankDisciplers('Zed', [person('a', 'Guide Person')], names.satellites)).toEqual([])
+  })
+})
+
+describe('disciplerPrefill', () => {
+  const cand = (id: string, score: number) => ({ id, name: `Record ${id}`, satellite_name: null, score })
+
+  it('picks the only candidate at 0.9 or more', () => {
+    expect(disciplerPrefill([cand('a', 0.9), cand('b', 0.5)])).toEqual({ id: 'a', name: 'Record a' })
+  })
+
+  it('picks nothing for two strong, none strong, or the linked record itself', () => {
+    expect(disciplerPrefill([cand('a', 1), cand('b', 0.9)])).toBeNull()
+    expect(disciplerPrefill([cand('a', 0.89)])).toBeNull()
+    expect(disciplerPrefill([cand('a', 1)], 'a')).toBeNull()
+  })
+})
+
+describe('defaultTicks', () => {
+  const discipler = (current: string) => ({ field: 'discipler' as const, submitted: 'x', current, defaultTicked: false })
+
+  it('ticks a picked discipler only when the record has none', () => {
+    expect(defaultTicks([discipler('')], true)).toEqual(['discipler'])
+    expect(defaultTicks([discipler('Leader Nine')], true)).toEqual([])
+    expect(defaultTicks([discipler('')], false)).toEqual([])
   })
 })
 

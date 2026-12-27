@@ -58,7 +58,14 @@ export function RegistrationCard({
   const reg = item.registration
   const [searching, setSearching] = useState(false)
   const [badge, tone] = STATUS_BADGES[reg.status]
-  const birthday = `${MONTHS[reg.birthday_month - 1]} ${reg.birthday_day}${reg.birth_year ? `, ${reg.birth_year}` : ''}`
+  const birthday = `${MONTHS[reg.birthday_month - 1]} ${reg.birthday_day}, ${reg.birth_year}`
+  const discipler = item.discipler_candidates[0]
+  const disciplerMatch =
+    reg.status === 'pending' && reg.discipler_name
+      ? discipler
+        ? `Record match: ${discipler.name} (${Math.round(discipler.score * 100)}%)`
+        : 'No record match'
+      : null
   const answers: [string, string | null][] = [
     ['Birthday', birthday],
     ['Mobile', reg.phone],
@@ -89,7 +96,12 @@ export function RegistrationCard({
           {answers.map(([label, value]) => (
             <div key={label} className="flex gap-2 min-w-0">
               <dt className="w-24 shrink-0 text-gray-500">{label}</dt>
-              <dd className="min-w-0 break-words text-gray-900">{value || 'None'}</dd>
+              <dd className="min-w-0 break-words text-gray-900">
+                <span>{value || 'None'}</span>
+                {label === 'Discipler' && disciplerMatch && (
+                  <span className="block text-xs text-gray-500">{disciplerMatch}</span>
+                )}
+              </dd>
             </div>
           ))}
         </dl>

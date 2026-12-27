@@ -61,6 +61,7 @@ const form = {
   lastName: 'Sample',
   birthdayMonth: 3,
   birthdayDay: 14,
+  birthYear: 1990,
   phone: '09170000001',
   email: 'testa@example.com',
   satelliteId: SATELLITE,
@@ -147,6 +148,21 @@ describe('submitRegistration', () => {
     expect(db.rows('member_registrations')[0]).toMatchObject({ status: 'pending', top_score: 0.85 })
     expect(db.rows('member_devices')[0].member_id).toBeNull()
     await expect(state()).resolves.toEqual({ state: 'pending' })
+  })
+
+  it('stays pending when only the birth year differs', async () => {
+    await expect(register({ birthYear: 1991 })).resolves.toEqual({ status: 'pending' })
+  })
+
+  it('requires a birth year', async () => {
+    await expect(register({ birthYear: undefined })).rejects.toThrow('Birth year required.')
+    expect(db.rows('member_registrations')).toHaveLength(0)
+  })
+
+  it('answers the same whether the typed discipler exists or not', async () => {
+    const known = await register({ birthdayDay: 15, disciplerName: 'Testa Sample' })
+    seed()
+    await expect(register({ birthdayDay: 15, disciplerName: 'Nobody Listed' })).resolves.toEqual(known)
   })
 
   it('stays pending for two passing records or an archived one', async () => {

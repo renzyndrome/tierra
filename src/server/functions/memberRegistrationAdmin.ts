@@ -33,7 +33,9 @@ import {
   newMemberFields,
   planAttendanceMoves,
   rankCandidates,
+  rankDisciplers,
   type DeviceCheckin,
+  type DisciplerCandidate,
   type LinkPlan,
   type MemberSnapshot,
   type NameLookups,
@@ -62,6 +64,8 @@ export interface RegistrationItem {
   matched_member_name: string | null
   has_account: boolean
   candidates: RegistrationCandidate[]
+  /** Records close to the typed discipler name. Pending rows only. */
+  discipler_candidates: DisciplerCandidate[]
 }
 
 export interface RegistrationPage {
@@ -315,6 +319,8 @@ export const getRegistrations = createServerFn({ method: 'POST' })
         matched_member_name: reg.matched_member_id ? matched.get(reg.matched_member_id) ?? null : null,
         has_account: Boolean(reg.matched_member_id && used.accounts.has(reg.matched_member_id)),
         candidates,
+        discipler_candidates:
+          reg.status === 'pending' ? rankDisciplers(reg.discipler_name, directory, satellites) : [],
       })
     }
 

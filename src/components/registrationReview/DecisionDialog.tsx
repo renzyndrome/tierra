@@ -12,7 +12,12 @@ import {
   type LinkPreview,
   type RegistrationItem,
 } from '../../server/functions/memberRegistrationAdmin'
-import { REGISTRATION_FIELD_LABELS, type RegistrationField } from '../../lib/registrationReview'
+import {
+  REGISTRATION_FIELD_LABELS,
+  defaultTicks,
+  disciplerPrefill,
+  type RegistrationField,
+} from '../../lib/registrationReview'
 
 /** member is null for a new record. */
 export interface Decision {
@@ -38,7 +43,9 @@ export function DecisionDialog({
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
   const [ticked, setTicked] = useState<RegistrationField[]>([])
-  const [discipler, setDiscipler] = useState<PickedMember | null>(null)
+  const [discipler, setDiscipler] = useState<PickedMember | null>(() =>
+    member ? disciplerPrefill(item.discipler_candidates, member.id) : null,
+  )
   const [saving, setSaving] = useState(false)
 
   useEffect(() => {
@@ -49,7 +56,8 @@ export function DecisionDialog({
       .then((result) => {
         if (cancelled) return
         setPreview(result)
-        setTicked(result.diffs.filter((d) => d.defaultTicked).map((d) => d.field))
+        const prefilled = disciplerPrefill(item.discipler_candidates, member.id) !== null
+        setTicked(defaultTicks(result.diffs, prefilled))
       })
       .catch((err) => {
         if (!cancelled) setError(err instanceof Error ? err.message : 'Record failed to load. Retry.')
@@ -57,7 +65,7 @@ export function DecisionDialog({
     return () => {
       cancelled = true
     }
-  }, [accessToken, reg.id, member, attempt])
+  }, [accessToken, reg.id, item, member, attempt])
 
   const toggle = (field: RegistrationField, on: boolean) =>
     setTicked((current) => (on ? [...current, field] : current.filter((f) => f !== field)))
