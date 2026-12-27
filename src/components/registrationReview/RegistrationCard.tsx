@@ -1,3 +1,4 @@
+import { Link } from '@tanstack/react-router'
 // One registration: submitted answers, candidate records and actions.
 // Follows the layout of ClaimQueue.
 
@@ -189,7 +190,17 @@ export function RegistrationCard({
                   {item.matched_member_name ? (
                     <>
                       {reg.auto_linked ? 'Auto-linked to ' : 'Linked to '}
-                      <span className="font-semibold">{item.matched_member_name}</span>
+                      {reg.matched_member_id ? (
+                        <Link
+                          to="/directory/members/$memberId"
+                          params={{ memberId: reg.matched_member_id }}
+                          className="font-semibold text-[#8B1538] underline underline-offset-2"
+                        >
+                          {item.matched_member_name}
+                        </Link>
+                      ) : (
+                        <span className="font-semibold">{item.matched_member_name}</span>
+                      )}
                     </>
                   ) : (
                     'Member record removed'
